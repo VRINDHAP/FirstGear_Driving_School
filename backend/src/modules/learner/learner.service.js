@@ -34,3 +34,67 @@ export async function getDashboardSummary(user) {
     licence_stage: licenceRes.data?.stage || null,
   };
 }
+
+export async function getLearnerProfile(user) {
+  const { data: learner, error } = await supabase
+    .from("learners")
+    .select(
+      `
+      date_of_birth,
+      address,
+      pickup_address,
+      needs_pickup,
+      prefers_female_instructor,
+      has_existing_ll,
+      id_proof_url,
+      address_proof_url,
+      photo_url,
+      digital_signature_url,
+      enrollment_signed_at,
+      kyc_verified
+      `
+    )
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  return {
+    full_name: user.full_name,
+    email: user.email,
+    phone: user.phone,
+    ...learner,
+  };
+}
+
+export async function updateLearnerProfile(user, payload) {
+  const allowedFields = [
+    "date_of_birth",
+    "address",
+    "pickup_address",
+    "needs_pickup",
+    "prefers_female_instructor",
+    "has_existing_ll",
+  ];
+
+  const updates = {};
+  for (const field of allowedFields) {
+    if (payload[field] !== undefined) {
+      updates[field] = payload[field];
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw new AppError(400, "No valid fields provided to update", "BAD_REQUEST");
+  }
+
+  const { error } = await supabase
+    .from("learners")
+    .update(updates)
+    .eq("user_id", user.id);
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return getLearnerProfile(user);
+}
