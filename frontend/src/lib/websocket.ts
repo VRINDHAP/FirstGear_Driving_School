@@ -27,6 +27,7 @@ const EVENT_QUERY_MAP: Record<string, string[][]> = {
     ["parent", "payments"],
   ],
   "payroll.paid": [
+    ["payroll"],
     ["admin", "payroll"],
     ["admin", "dashboard"],
     ["admin", "reports"],
