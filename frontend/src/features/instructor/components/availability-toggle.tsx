@@ -3,31 +3,37 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { AvailabilityBadge } from "@/features/instructor/components/status-badge";
+import { InlineError } from "@/features/instructor/components/state-views";
 import { useUpdateAvailability } from "@/features/instructor/hooks/use-instructor-availability";
+import type { AvailabilityUpdateResponse } from "@/features/instructor/types";
+import { formatIstDateTime } from "@/features/instructor/utils";
 
-interface AvailabilityToggleProps {
+/**
+ * Sick-leave card. Marking leave alerts Admin/Staff and lists the upcoming lessons that now
+ * need another instructor, so the instructor sees exactly what their absence affects.
+ */
+export function AvailabilityToggle({
+  isOnLeave,
+  leaveNote,
+}: {
   isOnLeave: boolean;
   leaveNote: string | null;
-}
-
-export function AvailabilityToggle({ isOnLeave, leaveNote }: AvailabilityToggleProps) {
-  const [note, setNote] = useState(leaveNote ?? "");
-  const [lastAffected, setLastAffected] = useState<number | null>(null);
+}) {
+  const [note, setNote] = useState("");
+  // Result of the last "go on leave" action, used to show the affected lessons.
+  const [lastResult, setLastResult] = useState<AvailabilityUpdateResponse | null>(null);
   const mutation = useUpdateAvailability();
 
   const handleToggle = () => {
-    const nextLeaveState = !isOnLeave;
+    const goingOnLeave = !isOnLeave;
     mutation.mutate(
-      {
-        is_on_leave: nextLeaveState,
-        leave_note: nextLeaveState ? note.trim() || "Sick leave" : null,
-      },
+      { is_on_leave: goingOnLeave, leave_note: goingOnLeave ? note.trim() || "Sick leave" : null },
       {
         onSuccess: (data) => {
-          setLastAffected(nextLeaveState ? data.affected_lessons_count : null);
-          if (!nextLeaveState) setNote("");
+          setLastResult(goingOnLeave ? data : null);
+          if (!goingOnLeave) setNote("");
         },
       }
     );
@@ -35,78 +41,78 @@ export function AvailabilityToggle({ isOnLeave, leaveNote }: AvailabilityToggleP
 
   return (
     <Card className="border-slate-200 bg-white shadow-sm">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Shift Availability
-            </CardTitle>
-            <AvailabilityBadge isOnLeave={isOnLeave} />
+      <CardContent className="space-y-4 p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-3">
+              <h2 className="text-base font-semibold text-slate-900">My Availability</h2>
+              <AvailabilityBadge isOnLeave={isOnLeave} />
+            </div>
+            <p className="text-sm text-slate-600">
+              {isOnLeave
+                ? `${leaveNote ?? "On leave"} — the office has been told. You cannot start lessons.`
+                : "You are available. Mark sick leave if you cannot teach today."}
+            </p>
           </div>
-          <CardDescription className="text-sm text-slate-500">
-            {isOnLeave
-              ? leaveNote || "Marked unavailable. Admin has been notified."
-              : "You are available for scheduled lessons."}
-          </CardDescription>
+          <Button
+            variant={isOnLeave ? "default" : "outline"}
+            onClick={handleToggle}
+            disabled={mutation.isPending}
+            className={isOnLeave ? "min-h-11 bg-blue-600 text-white hover:bg-blue-700" : "min-h-11"}
+          >
+            {mutation.isPending ? "Updating..." : isOnLeave ? "Return On Duty" : "Mark Sick Leave"}
+          </Button>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleToggle}
-          disabled={mutation.isPending}
-          className="min-h-10 w-full sm:w-auto"
-        >
-          {mutation.isPending
-            ? "Updating..."
-            : isOnLeave
-              ? "Return On Duty"
-              : "Mark Sick Leave"}
-        </Button>
-      </CardHeader>
 
-      <CardContent className="space-y-3">
         {!isOnLeave && (
           <div className="space-y-1.5">
-            <label
-              htmlFor="leave-note"
-              className="text-xs font-medium text-slate-600"
-            >
-              Optional note when marking sick leave
+            <label htmlFor="leave-note" className="text-xs font-medium text-slate-700">
+              Reason (optional)
             </label>
             <input
               id="leave-note"
               type="text"
               value={note}
+              maxLength={300}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g., Fever, unavailable for morning shift"
-              className="h-10 w-full max-w-xl rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              placeholder="e.g. Fever, cannot take the morning shift"
+              className="h-11 w-full max-w-xl rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
             />
           </div>
         )}
 
-        {mutation.isError && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{mutation.error.message}</span>
-          </div>
-        )}
+        {mutation.isError && <InlineError message={mutation.error.message} />}
 
-        {isOnLeave && lastAffected !== null && lastAffected > 0 && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>
-              Alert sent to Admin to reassign{" "}
-              <strong className="tabular-nums">{lastAffected}</strong> upcoming{" "}
-              {lastAffected === 1 ? "lesson" : "lessons"}.
-            </span>
+        {isOnLeave && lastResult && (
+          <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+            <p className="flex items-center gap-2 font-medium">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {lastResult.affected_lessons_count === 0
+                ? "No upcoming lessons are affected."
+                : `Admin was alerted to reassign ${lastResult.affected_lessons_count} upcoming lesson(s):`}
+            </p>
+            {lastResult.affected_lessons.length > 0 && (
+              <ul className="space-y-0.5 pl-6 tabular-nums">
+                {lastResult.affected_lessons.slice(0, 5).map((l) => (
+                  <li key={l.lesson_id} className="list-disc">
+                    {formatIstDateTime(l.start_time)} — {l.learner_name}
+                  </li>
+                ))}
+                {lastResult.affected_lessons.length > 5 && (
+                  <li className="list-none text-amber-700">
+                    + {lastResult.affected_lessons_count - 5} more
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
         )}
 
         {!isOnLeave && mutation.isSuccess && (
-          <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>You are back on duty.</span>
-          </div>
+          <p className="flex items-center gap-2 text-sm font-medium text-emerald-700">
+            <CheckCircle2 className="h-4 w-4" />
+            You are back on duty.
+          </p>
         )}
       </CardContent>
     </Card>

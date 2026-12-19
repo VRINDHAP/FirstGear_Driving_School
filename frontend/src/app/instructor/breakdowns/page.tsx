@@ -1,37 +1,52 @@
 "use client";
 
+// Vehicle breakdown report (e.g. "Car 7 won't start at 6:15 AM").
+//
+// One submit does everything on the server: flags the vehicle, logs the incident, alerts
+// Admin + Staff, and warns the learners (and parents) whose lessons used that vehicle.
+// The result card then lists those lessons so the instructor knows who is affected.
 import { useState } from "react";
-import { AlertCircle, AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/features/instructor/components/page-header";
+import { ErrorCard, InlineError, LoadingCards } from "@/features/instructor/components/state-views";
 import {
   useInstructorVehicles,
   useReportBreakdown,
 } from "@/features/instructor/hooks/use-instructor-vehicles";
+import { formatIstDateTime } from "@/features/instructor/utils";
 
 export default function InstructorBreakdownsPage() {
   const { data: vehicles = [], isLoading, isError, error, refetch } = useInstructorVehicles();
-  const reportBreakdown = useReportBreakdown();
+  const report = useReportBreakdown();
 
-  const [vehicleId, setVehicleId] = useState("");
+  const [pickedVehicleId, setPickedVehicleId] = useState("");
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
 
-  const activeVehicleId = vehicleId || (vehicles[0]?.id ?? "");
+  // Default to the first vehicle that is not already broken (assigned-today ones come first).
+  const reportable = vehicles.filter((v) => v.status !== "BREAKDOWN");
+  const vehicleId = pickedVehicleId || reportable[0]?.id || "";
+  const chosen = vehicles.find((v) => v.id === vehicleId);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeVehicleId) return;
+    if (!chosen) return;
 
-    reportBreakdown.mutate(
-      {
-        vehicleId: activeVehicleId,
-        payload: { location: location.trim(), description: description.trim() },
-      },
+    // Reporting is consequential (it alerts people and blocks the car), so confirm first.
+    const ok = window.confirm(
+      `Report ${chosen.code} as BROKEN DOWN?\n\nThis alerts Admin and warns learners booked on this vehicle.`
+    );
+    if (!ok) return;
+
+    report.mutate(
+      { vehicleId: chosen.id, payload: { location: location.trim(), description: description.trim() } },
       {
         onSuccess: () => {
           setLocation("");
           setDescription("");
+          setPickedVehicleId("");
         },
       }
     );
@@ -39,120 +54,118 @@ export default function InstructorBreakdownsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Report Vehicle Breakdown
-        </h1>
-        <p className="text-sm text-slate-500">
-          Immediately alert Admin &amp; Office Staff so affected lessons can be reassigned to another vehicle.
-        </p>
-      </div>
+      <PageHeader
+        title="Report Breakdown"
+        subtitle="Alert the office immediately so affected lessons can move to another vehicle."
+      />
 
-      {isLoading && (
-        <div className="h-72 max-w-xl animate-pulse rounded-lg border border-slate-200 bg-white" />
-      )}
+      {isLoading && <LoadingCards count={1} height="h-80" />}
 
       {isError && (
-        <div className="flex max-w-xl flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error instanceof Error ? error.message : "Failed to load vehicles."}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1.5 bg-white">
-            <RefreshCw className="h-4 w-4" />
-            Retry
-          </Button>
+        <ErrorCard
+          message={error instanceof Error ? error.message : "Could not load vehicles."}
+          onRetry={() => void refetch()}
+        />
+      )}
+
+      {report.isSuccess && (
+        <div role="status" className="max-w-xl space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <p className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-5 w-5 shrink-0" />
+            {report.data.vehicle_code} marked as broken down. Admin has been alerted.
+          </p>
+          {report.data.affected_lessons_count > 0 ? (
+            <>
+              <p>
+                {report.data.affected_lessons_count} lesson(s) need another vehicle. Those learners were
+                notified:
+              </p>
+              <ul className="space-y-0.5 pl-6 tabular-nums">
+                {report.data.affected_lessons.slice(0, 6).map((l) => (
+                  <li key={l.lesson_id} className="list-disc">
+                    {formatIstDateTime(l.start_time)} — {l.learner_name}
+                  </li>
+                ))}
+                {report.data.affected_lessons_count > 6 && (
+                  <li className="list-none">+ {report.data.affected_lessons_count - 6} more</li>
+                )}
+              </ul>
+            </>
+          ) : (
+            <p>No upcoming lessons use this vehicle.</p>
+          )}
         </div>
       )}
 
       {!isLoading && !isError && (
         <Card className="max-w-xl border-slate-200 bg-white shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Urgent Breakdown Alert
-            </CardTitle>
-            <CardDescription className="text-sm text-slate-500">
-              Marks the vehicle as BREAKDOWN and sends a live WebSocket notification.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+          <CardContent className="p-5">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="vehicle-select" className="text-xs font-medium text-slate-700">
-                  Vehicle
+                <label htmlFor="vehicle" className="text-sm font-medium text-slate-900">
+                  Which vehicle?
                 </label>
                 <select
-                  id="vehicle-select"
-                  value={activeVehicleId}
-                  onChange={(e) => setVehicleId(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  id="vehicle"
+                  value={vehicleId}
+                  onChange={(e) => setPickedVehicleId(e.target.value)}
+                  className="h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
                 >
                   {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.code} • {v.model_name} ({v.registration_no}) [{v.status}]
+                    <option key={v.id} value={v.id} disabled={v.status === "BREAKDOWN"}>
+                      {v.assigned_today ? "★ " : ""}
+                      {v.code} · {v.model_name} ({v.registration_no})
+                      {v.status === "BREAKDOWN" ? " — already reported" : ""}
                     </option>
                   ))}
                 </select>
+                <p className="text-xs text-slate-500">★ = vehicle you are teaching in today.</p>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="breakdown-location" className="text-xs font-medium text-slate-700">
-                  Current Location
+                <label htmlFor="location" className="text-sm font-medium text-slate-900">
+                  Where are you?
                 </label>
                 <input
-                  id="breakdown-location"
+                  id="location"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={200}
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="e.g., Outside Kothrud Depot Gate"
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  placeholder="e.g. Outside learner's gate, Kothrud"
+                  className="h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="breakdown-desc" className="text-xs font-medium text-slate-700">
-                  Issue Description
+                <label htmlFor="issue" className="text-sm font-medium text-slate-900">
+                  What is wrong?
                 </label>
                 <textarea
-                  id="breakdown-desc"
-                  rows={3}
+                  id="issue"
                   required
+                  minLength={4}
+                  maxLength={500}
+                  rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g., Car won't start, battery seems dead."
-                  className="w-full rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  placeholder="e.g. Engine will not start, battery looks dead"
+                  className="w-full rounded-md border border-slate-300 bg-white p-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
               </div>
 
-              {reportBreakdown.isError && (
-                <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>{reportBreakdown.error.message}</span>
-                </div>
-              )}
-
-              {reportBreakdown.isSuccess && (
-                <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>
-                    {reportBreakdown.data.vehicle_code} marked as BREAKDOWN. Admin alerted (
-                    <strong className="tabular-nums">
-                      {reportBreakdown.data.affected_lessons_count}
-                    </strong>{" "}
-                    upcoming lessons affected).
-                  </span>
-                </div>
-              )}
+              {report.isError && <InlineError message={report.error.message} />}
 
               <Button
                 type="submit"
                 variant="destructive"
-                disabled={reportBreakdown.isPending || !activeVehicleId}
-                className="min-h-10 w-full gap-2"
+                disabled={report.isPending || !chosen}
+                className="min-h-12 w-full gap-2 text-base"
               >
-                <AlertTriangle className="h-4 w-4" />
-                {reportBreakdown.isPending ? "Sending Alert..." : "Report Breakdown Now"}
+                <AlertTriangle className="h-5 w-5" />
+                {report.isPending ? "Sending alert..." : "Report Breakdown Now"}
               </Button>
             </form>
           </CardContent>

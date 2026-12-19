@@ -1,112 +1,106 @@
 "use client";
 
-import { AlertCircle, RefreshCw } from "lucide-react";
+// Earnings: a live estimate for this month plus the official payroll history.
+// Pay is based on COMPLETED lesson hours × hourly rate. Admin generates the official records;
+// instructors can only view them.
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/features/instructor/components/page-header";
+import { StatCard } from "@/features/instructor/components/stat-card";
+import { EmptyCard, ErrorCard, LoadingCards } from "@/features/instructor/components/state-views";
 import { useInstructorPayroll } from "@/features/instructor/hooks/use-instructor-payroll";
 import { cn, formatINR } from "@/lib/utils";
 
+// Locked status palette: PAID = emerald, APPROVED = amber (waiting for payment), DRAFT = slate.
 const PAYROLL_STATUS_STYLES = {
   PAID: "border-emerald-200 bg-emerald-50 text-emerald-700",
   APPROVED: "border-amber-200 bg-amber-50 text-amber-700",
   DRAFT: "border-slate-200 bg-slate-100 text-slate-700",
-};
+} as const;
 
 export default function InstructorPayrollPage() {
   const { data, isLoading, isError, error, refetch } = useInstructorPayroll();
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          My Teaching Hours &amp; Payout
-        </h1>
-        <p className="text-sm text-slate-500">
-          Monthly payout calculated from completed lesson hours.
-        </p>
-      </div>
+      <PageHeader
+        title="My Earnings"
+        subtitle="Paid for the hours you teach — completed lessons only."
+      />
 
-      {isLoading && (
-        <div className="h-64 animate-pulse rounded-lg border border-slate-200 bg-white" />
-      )}
+      {isLoading && <LoadingCards count={2} />}
 
       {isError && (
-        <div className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error instanceof Error ? error.message : "Failed to load payroll."}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1.5 bg-white">
-            <RefreshCw className="h-4 w-4" />
-            Retry
-          </Button>
-        </div>
+        <ErrorCard
+          message={error instanceof Error ? error.message : "Could not load your earnings."}
+          onRetry={() => void refetch()}
+        />
       )}
 
-      {data && !isLoading && (
-        <Card className="border-slate-200 bg-white shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Monthly Payout History
-            </CardTitle>
-            <CardDescription className="text-sm text-slate-500">
-              Current hourly rate:{" "}
-              <span className="font-semibold text-slate-900 tabular-nums">
-                {formatINR(data.hourly_rate)}/hr
-              </span>
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+      {data && (
+        <>
+          {data.current_month && (
+            <section className="space-y-3" aria-label="This month">
+              <h2 className="text-lg font-semibold text-slate-900">
+                This month <span className="text-sm font-normal text-slate-500">({data.current_month.period_month})</span>
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard label="Lessons taught" value={data.current_month.total_lessons} />
+                <StatCard label="Hours taught" value={data.current_month.total_hours.toFixed(1)} />
+                <StatCard label="Hourly rate" value={formatINR(data.current_month.hourly_rate)} />
+                <StatCard
+                  label="Estimated earnings"
+                  value={formatINR(data.current_month.estimated_gross)}
+                  helper="Before deductions"
+                />
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-3" aria-label="Payroll history">
+            <h2 className="text-lg font-semibold text-slate-900">Payout history</h2>
             {data.records.length === 0 ? (
-              <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-600">
-                No monthly payroll records generated yet.
-              </div>
+              <EmptyCard message="No payroll has been generated yet." hint="Admin generates payroll after each month." />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 text-xs font-medium text-slate-500">
-                    <tr>
-                      <th className="py-3 pr-4">Month</th>
-                      <th className="py-3 pr-4 text-right">Lessons</th>
-                      <th className="py-3 pr-4 text-right">Hours</th>
-                      <th className="py-3 pr-4 text-right">Gross</th>
-                      <th className="py-3 pr-4 text-right">Net Pay</th>
-                      <th className="py-3 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {data.records.map((rec) => (
-                      <tr key={rec.id} className="text-slate-700">
-                        <td className="py-3 pr-4 font-medium text-slate-900 tabular-nums">
-                          {rec.period_month}
-                        </td>
-                        <td className="py-3 pr-4 text-right tabular-nums">{rec.total_lessons}</td>
-                        <td className="py-3 pr-4 text-right tabular-nums">
-                          {Number(rec.total_hours).toFixed(1)}
-                        </td>
-                        <td className="py-3 pr-4 text-right tabular-nums">
-                          {formatINR(rec.gross_pay)}
-                        </td>
-                        <td className="py-3 pr-4 text-right font-semibold text-slate-900 tabular-nums">
-                          {formatINR(rec.net_pay)}
-                        </td>
-                        <td className="py-3 text-right">
-                          <Badge
-                            variant="outline"
-                            className={cn("font-medium", PAYROLL_STATUS_STYLES[rec.status])}
-                          >
-                            {rec.status}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Card className="border-slate-200 bg-white shadow-sm">
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-200 text-xs font-medium text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3">Month</th>
+                          <th className="px-4 py-3 text-right">Lessons</th>
+                          <th className="px-4 py-3 text-right">Hours</th>
+                          <th className="px-4 py-3 text-right">Gross</th>
+                          <th className="px-4 py-3 text-right">Net pay</th>
+                          <th className="px-4 py-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {data.records.map((rec) => (
+                          <tr key={rec.id} className="text-slate-700">
+                            <td className="px-4 py-3 font-medium tabular-nums text-slate-900">{rec.period_month}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{rec.total_lessons}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{Number(rec.total_hours).toFixed(1)}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{formatINR(rec.gross_pay)}</td>
+                            <td className="px-4 py-3 text-right text-base font-semibold tabular-nums text-slate-900">
+                              {formatINR(rec.net_pay)}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <Badge variant="outline" className={cn("px-3 py-1 font-semibold", PAYROLL_STATUS_STYLES[rec.status])}>
+                                {rec.status}
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
             )}
-          </CardContent>
-        </Card>
+          </section>
+        </>
       )}
     </div>
   );

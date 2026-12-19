@@ -1,11 +1,17 @@
 "use client";
 
+// Instructor dashboard: what do I need to do right now?
+//   1. Stat cards (today's lessons, notes waiting, month totals)
+//   2. Availability / sick leave
+//   3. Today's lessons as cards, with the "Up next" lesson highlighted
 import Link from "next/link";
-import { AlertCircle, CalendarDays, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CalendarDays } from "lucide-react";
 import { AvailabilityToggle } from "@/features/instructor/components/availability-toggle";
-import { TodayLessonsList } from "@/features/instructor/components/today-lessons-list";
+import { LessonActions } from "@/features/instructor/components/lesson-actions";
+import { LessonCard } from "@/features/instructor/components/lesson-card";
+import { PageHeader } from "@/features/instructor/components/page-header";
+import { StatCard } from "@/features/instructor/components/stat-card";
+import { EmptyCard, ErrorCard, LoadingCards } from "@/features/instructor/components/state-views";
 import { useInstructorDashboard } from "@/features/instructor/hooks/use-instructor-dashboard";
 
 export default function InstructorDashboardPage() {
@@ -13,96 +19,68 @@ export default function InstructorDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Instructor Dashboard
-          </h1>
-          <p className="text-sm text-slate-500">
-            Today&apos;s lessons, shift availability, and monthly teaching hours.
-          </p>
-        </div>
-        <Link
-          href="/instructor/timetable"
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          <CalendarDays className="h-4 w-4" />
-          Open Timetable
-        </Link>
-      </div>
+      <PageHeader
+        title="Today"
+        subtitle="Your lessons, availability and monthly teaching hours."
+        action={
+          <Link
+            href="/instructor/timetable"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            <CalendarDays className="h-4 w-4" />
+            Open Timetable
+          </Link>
+        }
+      />
 
-      {isLoading && (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white"
-              />
-            ))}
-          </div>
-          <div className="h-32 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-48 animate-pulse rounded-lg border border-slate-200 bg-white" />
-        </div>
-      )}
+      {isLoading && <LoadingCards count={3} />}
 
       {isError && (
-        <div className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error instanceof Error ? error.message : "Failed to load dashboard."}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1.5 bg-white">
-            <RefreshCw className="h-4 w-4" />
-            Retry
-          </Button>
-        </div>
+        <ErrorCard
+          message={error instanceof Error ? error.message : "Could not load your dashboard."}
+          onRetry={() => void refetch()}
+        />
       )}
 
       {data && (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Card className="border-slate-200 bg-white shadow-sm">
-              <CardHeader className="p-5">
-                <CardDescription className="text-xs font-medium text-slate-500">
-                  Today&apos;s Lessons
-                </CardDescription>
-                <CardTitle className="text-2xl font-bold tabular-nums text-slate-900">
-                  {data.today_lessons_count}
-                </CardTitle>
-                <p className="text-xs text-slate-500">
-                  {data.shift ? `${data.shift.replace("_", " ")} shift` : "Scheduled today"}
-                </p>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-slate-200 bg-white shadow-sm">
-              <CardHeader className="p-5">
-                <CardDescription className="text-xs font-medium text-slate-500">
-                  Completed (This Month)
-                </CardDescription>
-                <CardTitle className="text-2xl font-bold tabular-nums text-slate-900">
-                  {data.completed_this_month}
-                </CardTitle>
-                <p className="text-xs text-slate-500">Lessons logged</p>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-slate-200 bg-white shadow-sm">
-              <CardHeader className="p-5">
-                <CardDescription className="text-xs font-medium text-slate-500">
-                  Hours Taught (Month)
-                </CardDescription>
-                <CardTitle className="text-2xl font-bold tabular-nums text-slate-900">
-                  {data.hours_taught_this_month.toFixed(1)} hrs
-                </CardTitle>
-                <p className="text-xs text-slate-500">Synced with payroll</p>
-              </CardHeader>
-            </Card>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Today's lessons"
+              value={data.today_lessons_count}
+              helper={data.shift ? `${data.shift.replace("_", " ").toLowerCase()} shift` : undefined}
+            />
+            {/* Amber when lessons still need notes — the one thing the instructor must not forget. */}
+            <StatCard
+              label="Notes to write"
+              value={data.pending_notes_count}
+              helper={data.pending_notes_count > 0 ? "Tap a lesson to log it" : "All caught up"}
+              tone={data.pending_notes_count > 0 ? "warning" : "default"}
+            />
+            <StatCard label="Completed this month" value={data.completed_this_month} helper="Lessons taught" />
+            <StatCard
+              label="Hours this month"
+              value={data.hours_taught_this_month.toFixed(1)}
+              helper="Used for your payout"
+            />
           </div>
 
           <AvailabilityToggle isOnLeave={data.is_on_leave} leaveNote={data.leave_note} />
-          <TodayLessonsList lessons={data.today_lessons} />
+
+          <section className="space-y-3" aria-label="Today's lessons">
+            <h2 className="text-lg font-semibold text-slate-900">Today&apos;s lessons</h2>
+            {data.today_lessons.length === 0 ? (
+              <EmptyCard message="No lessons scheduled for today." hint="Enjoy the break!" />
+            ) : (
+              <div className="grid gap-4 lg:grid-cols-2">
+                {data.today_lessons.map((lesson) => (
+                  <LessonCard key={lesson.id} lesson={lesson} highlight={lesson.id === data.next_lesson_id}>
+                    <LessonActions lesson={lesson} />
+                  </LessonCard>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>

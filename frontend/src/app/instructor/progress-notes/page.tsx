@@ -1,94 +1,104 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+// Post-lesson notes — designed to take under 20 seconds on a phone.
+//
+// How it works:
+//   1. Pick the lesson (cards). Only lessons that are running, or whose start window has
+//      opened, are listed — you cannot rate a lesson that has not happened yet.
+//   2. Tap a 1–5 score for each skill that was PRACTISED. Skills left untouched are saved as
+//      "not practised" and ignored in every average (so they never drag a score down).
+//   3. The overall rating is calculated for you (rounded average of the rated skills).
+//   4. Saving completes the lesson, counts it against the learner's course and notifies the
+//      learner/parent — all done by the server in one step.
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useInstructorTimetable } from "@/features/instructor/hooks/use-instructor-timetable";
+import { Card, CardContent } from "@/components/ui/card";
+import { LessonStatusBadge } from "@/features/instructor/components/status-badge";
+import { PageHeader } from "@/features/instructor/components/page-header";
+import { EmptyCard, ErrorCard, InlineError, LoadingCards } from "@/features/instructor/components/state-views";
 import { useSubmitLessonProgress } from "@/features/instructor/hooks/use-instructor-progress";
+import { useNotesPendingLessons } from "@/features/instructor/hooks/use-instructor-timetable";
+import type { LessonProgressResponse, SkillKey } from "@/features/instructor/types";
+import { formatIstTime } from "@/features/instructor/utils";
 import { cn } from "@/lib/utils";
 
-const SKILL_FIELDS = [
+const SKILLS: { key: SkillKey; label: string }[] = [
   { key: "steering_score", label: "Steering" },
   { key: "clutch_control_score", label: "Clutch Control" },
   { key: "gear_shifting_score", label: "Gear Shifting" },
   { key: "reverse_parking_score", label: "Reverse Parking" },
   { key: "hill_start_score", label: "Hill Start" },
   { key: "traffic_rules_score", label: "Traffic Rules" },
-] as const;
-
-const PRACTICE_TAGS = [
-  "Steering",
-  "Clutch & Bite Point",
-  "Gear Shifting",
-  "Reverse Parking",
-  "Hill Start",
-  "Traffic Signals",
-  "Lane Discipline",
 ];
 
+const SCORE_MEANING: Record<number, string> = {
+  1: "Needs a lot of practice",
+  2: "Struggling",
+  3: "Getting there",
+  4: "Good",
+  5: "Confident",
+};
+
+type Scores = Partial<Record<SkillKey, number>>;
+
 function ProgressNotesContent() {
-  const searchParams = useSearchParams();
-  const initialLessonId = searchParams.get("lessonId") || "";
+  const paramLessonId = useSearchParams().get("lessonId");
+  const { data: lessons = [], isLoading, isError, error, refetch } = useNotesPendingLessons();
+  const submit = useSubmitLessonProgress();
 
-  const { data: lessons = [], isLoading, isError, error, refetch } = useInstructorTimetable();
-  const submitProgress = useSubmitLessonProgress();
-
-  const pendingLessons = useMemo(
-    () => lessons.filter((l) => l.status === "IN_PROGRESS" || l.status === "SCHEDULED"),
-    [lessons]
-  );
-
-  const [selectedLessonId, setSelectedLessonId] = useState(initialLessonId);
-  const activeLessonId =
-    selectedLessonId || (pendingLessons[0]?.id ?? "");
-
-  const [scores, setScores] = useState<Record<string, number>>({
-    steering_score: 3,
-    clutch_control_score: 3,
-    gear_shifting_score: 3,
-    reverse_parking_score: 3,
-    hill_start_score: 3,
-    traffic_rules_score: 3,
-    overall_rating: 3,
-  });
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [notes, setNotes] = useState("");
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [scores, setScores] = useState<Scores>({});
+  const [remarks, setRemarks] = useState("");
   const [nextFocus, setNextFocus] = useState("");
+  const [result, setResult] = useState<LessonProgressResponse | null>(null);
 
-  const toggleTag = (tag: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
+  // Active lesson: the one tapped, else the one linked from another page, else the first waiting.
+  const active =
+    lessons.find((l) => l.id === pickedId) ?? lessons.find((l) => l.id === paramLessonId) ?? lessons[0];
+
+  // Overall rating shown live — the server recomputes it with the same formula.
+  const ratedValues = Object.values(scores);
+  const overall = ratedValues.length
+    ? Math.round(ratedValues.reduce((sum, v) => sum + v, 0) / ratedValues.length)
+    : null;
+
+  /** Tap a score to set it; tap the same score again to clear it ("not practised"). */
+  const toggleScore = (key: SkillKey, value: number) =>
+    setScores((prev) => {
+      const next = { ...prev };
+      if (prev[key] === value) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+
+  const pickLesson = (id: string) => {
+    setPickedId(id);
+    setResult(null);
+    submit.reset();
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLessonId) return;
+    if (!active || ratedValues.length === 0) return;
 
-    submitProgress.mutate(
+    submit.mutate(
       {
-        lessonId: activeLessonId,
+        lessonId: active.id,
         payload: {
-          steering_score: scores.steering_score,
-          clutch_control_score: scores.clutch_control_score,
-          gear_shifting_score: scores.gear_shifting_score,
-          reverse_parking_score: scores.reverse_parking_score,
-          hill_start_score: scores.hill_start_score,
-          traffic_rules_score: scores.traffic_rules_score,
-          overall_rating: scores.overall_rating,
-          skills_practised: selectedTags,
-          instructor_notes: notes.trim() || null,
+          ...scores,
+          instructor_notes: remarks.trim() || null,
           next_lesson_focus: nextFocus.trim() || null,
         },
       },
       {
-        onSuccess: () => {
-          setNotes("");
+        onSuccess: (data) => {
+          setResult(data);
+          setScores({});
+          setRemarks("");
           setNextFocus("");
-          setSelectedTags([]);
-          setSelectedLessonId("");
+          setPickedId(null);
         },
       }
     );
@@ -96,204 +106,182 @@ function ProgressNotesContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Post-Lesson Skill Notes
-        </h1>
-        <p className="text-sm text-slate-500">
-          Rate core driving skills right after the lesson. Completing logs automatically updates course quota.
-        </p>
-      </div>
+      <PageHeader
+        title="Lesson Notes"
+        subtitle="Rate the skills you practised. Saving completes the lesson."
+      />
 
-      {isLoading && (
-        <div className="h-96 max-w-xl animate-pulse rounded-lg border border-slate-200 bg-white" />
-      )}
-
-      {isError && (
-        <div className="flex max-w-xl flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error instanceof Error ? error.message : "Failed to load lessons."}</span>
+      {result && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-800"
+        >
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="text-sm">
+            <p className="font-semibold">Lesson completed — overall {result.overall_rating}/5</p>
+            {result.lessons_remaining !== null && (
+              <p>
+                {result.course_completed
+                  ? "This was the learner's final lesson — course complete."
+                  : `${result.lessons_remaining} lesson(s) left in the learner's course.`}
+              </p>
+            )}
           </div>
-          <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1.5 bg-white">
-            <RefreshCw className="h-4 w-4" />
-            Retry
-          </Button>
         </div>
       )}
 
-      {!isLoading && !isError && pendingLessons.length === 0 && (
-        <Card className="max-w-xl border-slate-200 bg-white shadow-sm">
-          <CardContent className="p-6 text-center text-sm text-slate-600">
-            No scheduled or in-progress lessons waiting for skill notes.
-          </CardContent>
-        </Card>
+      {isLoading && <LoadingCards count={2} height="h-40" />}
+
+      {isError && (
+        <ErrorCard
+          message={error instanceof Error ? error.message : "Could not load your lessons."}
+          onRetry={() => void refetch()}
+        />
       )}
 
-      {!isLoading && !isError && pendingLessons.length > 0 && (
-        <Card className="max-w-xl border-slate-200 bg-white shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Lesson Evaluation
-            </CardTitle>
-            <CardDescription className="text-sm text-slate-500">
-              1 = Needs heavy practice, 5 = Confident &amp; test-ready
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div className="space-y-1.5">
-                <label htmlFor="lesson-select" className="text-xs font-medium text-slate-700">
-                  Select Lesson
-                </label>
-                <select
-                  id="lesson-select"
-                  value={activeLessonId}
-                  onChange={(e) => setSelectedLessonId(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+      {!isLoading && !isError && lessons.length === 0 && (
+        <EmptyCard message="No lessons are waiting for notes." hint="Lessons appear here once they start." />
+      )}
+
+      {active && (
+        <form onSubmit={handleSubmit} className="max-w-2xl space-y-5">
+          {/* Step 1 — choose the lesson */}
+          <section className="space-y-2" aria-label="Choose lesson">
+            <h2 className="text-sm font-semibold text-slate-700">1. Lesson</h2>
+            <div className="grid gap-2">
+              {lessons.map((lesson) => (
+                <button
+                  key={lesson.id}
+                  type="button"
+                  onClick={() => pickLesson(lesson.id)}
+                  aria-pressed={lesson.id === active.id}
+                  className={cn(
+                    "flex min-h-14 items-center justify-between gap-3 rounded-lg border bg-white p-3 text-left transition-colors",
+                    lesson.id === active.id
+                      ? "border-blue-600 ring-2 ring-blue-600"
+                      : "border-slate-200 hover:bg-slate-50"
+                  )}
                 >
-                  {pendingLessons.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.learner_name} • {l.vehicle_code} ({l.status})
-                    </option>
-                  ))}
-                </select>
+                  <span>
+                    <span className="block text-base font-semibold text-slate-900">{lesson.learner_name}</span>
+                    <span className="block text-xs tabular-nums text-slate-500">
+                      {formatIstTime(lesson.start_time)} · {lesson.vehicle_code}
+                    </span>
+                  </span>
+                  <LessonStatusBadge status={lesson.status} />
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Step 2 — rate skills */}
+          <Card className="border-slate-200 bg-white shadow-sm">
+            <CardContent className="space-y-4 p-5">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700">2. Rate skills practised</h2>
+                <p className="text-xs text-slate-500">
+                  1 = needs practice · 5 = confident. Leave a skill untouched if it was not practised.
+                </p>
               </div>
 
-              <div className="space-y-3">
-                {SKILL_FIELDS.map(({ key, label }) => (
-                  <div key={key} className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-medium text-slate-700">{label}</span>
-                    <div className="flex gap-1.5">
-                      {[1, 2, 3, 4, 5].map((val) => (
+              {SKILLS.map(({ key, label }) => {
+                const value = scores[key];
+                return (
+                  <div key={key} className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-base font-medium text-slate-900">{label}</span>
+                      <span className="text-xs text-slate-500">
+                        {value ? SCORE_MEANING[value] : "Not practised"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-2" role="group" aria-label={`${label} score`}>
+                      {[1, 2, 3, 4, 5].map((n) => (
                         <button
-                          key={val}
+                          key={n}
                           type="button"
-                          onClick={() => setScores((s) => ({ ...s, [key]: val }))}
+                          onClick={() => toggleScore(key, n)}
+                          aria-pressed={value === n}
                           className={cn(
-                            "h-9 w-9 rounded-md border text-sm font-medium tabular-nums transition-colors",
-                            scores[key] === val
+                            "min-h-12 rounded-md border text-base font-semibold tabular-nums transition-colors",
+                            value === n
                               ? "border-blue-600 bg-blue-600 text-white"
-                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                           )}
                         >
-                          {val}
+                          {n}
                         </button>
                       ))}
                     </div>
                   </div>
-                ))}
+                );
+              })}
 
-                <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
-                  <span className="text-sm font-semibold text-slate-900">Overall Rating</span>
-                  <div className="flex gap-1.5">
-                    {[1, 2, 3, 4, 5].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setScores((s) => ({ ...s, overall_rating: val }))}
-                        className={cn(
-                          "h-9 w-9 rounded-md border text-sm font-semibold tabular-nums transition-colors",
-                          scores.overall_rating === val
-                            ? "border-blue-600 bg-blue-600 text-white"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                        )}
-                      >
-                        {val}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              <div className="flex items-center justify-between rounded-md bg-slate-50 px-4 py-3">
+                <span className="text-sm font-semibold text-slate-700">Overall (automatic)</span>
+                <span className="text-2xl font-bold tabular-nums text-slate-900">
+                  {overall ? `${overall}/5` : "—"}
+                </span>
               </div>
+            </CardContent>
+          </Card>
 
+          {/* Step 3 — remarks */}
+          <Card className="border-slate-200 bg-white shadow-sm">
+            <CardContent className="space-y-4 p-5">
+              <h2 className="text-sm font-semibold text-slate-700">3. Remarks (optional)</h2>
               <div className="space-y-1.5">
-                <span className="text-xs font-medium text-slate-700">Skills Practised</span>
-                <div className="flex flex-wrap gap-2">
-                  {PRACTICE_TAGS.map((tag) => {
-                    const active = selectedTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleTag(tag)}
-                        className={cn(
-                          "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                          active
-                            ? "border-blue-600 bg-blue-50 text-blue-700"
-                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        )}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="instructor-notes" className="text-xs font-medium text-slate-700">
-                  Instructor Remarks
+                <label htmlFor="remarks" className="text-xs font-medium text-slate-700">
+                  What happened in this lesson?
                 </label>
                 <textarea
-                  id="instructor-notes"
+                  id="remarks"
                   rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="e.g., Clutch release improved, needs more practice on steep hill starts."
-                  className="w-full rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  maxLength={1000}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="e.g. Clutch release is smoother. Still stalls on steep hill starts."
+                  className="w-full rounded-md border border-slate-300 bg-white p-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
               </div>
-
               <div className="space-y-1.5">
                 <label htmlFor="next-focus" className="text-xs font-medium text-slate-700">
-                  Next Lesson Focus
+                  Focus for the next lesson
                 </label>
                 <input
                   id="next-focus"
                   type="text"
+                  maxLength={300}
                   value={nextFocus}
                   onChange={(e) => setNextFocus(e.target.value)}
-                  placeholder="e.g., Parallel & reverse parking"
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  placeholder="e.g. Reverse parking"
+                  className="h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
               </div>
+            </CardContent>
+          </Card>
 
-              {submitProgress.isError && (
-                <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>{submitProgress.error.message}</span>
-                </div>
-              )}
+          {submit.isError && <InlineError message={submit.error.message} />}
 
-              {submitProgress.isSuccess && (
-                <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>
-                    Progress saved &amp; lesson completed.
-                    {submitProgress.data.lessons_remaining !== null &&
-                      ` (${submitProgress.data.lessons_remaining} lessons remaining)`}
-                  </span>
-                </div>
-              )}
-
-              <Button
-                type="submit"
-                disabled={submitProgress.isPending || !activeLessonId}
-                className="min-h-10 w-full bg-blue-600 text-white hover:bg-blue-700"
-              >
-                {submitProgress.isPending ? "Saving..." : "Complete Lesson & Save Notes"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+          <Button
+            type="submit"
+            disabled={submit.isPending || ratedValues.length === 0}
+            className="min-h-12 w-full bg-blue-600 text-base text-white hover:bg-blue-700"
+          >
+            {submit.isPending ? "Saving..." : "Complete Lesson & Save"}
+          </Button>
+          {ratedValues.length === 0 && (
+            <p className="text-center text-xs text-slate-500">Rate at least one skill to save.</p>
+          )}
+        </form>
       )}
     </div>
   );
 }
 
+// useSearchParams() must sit inside a Suspense boundary in the Next.js App Router.
 export default function InstructorProgressNotesPage() {
   return (
-    <Suspense fallback={<div className="h-96 max-w-xl animate-pulse rounded-lg border border-slate-200 bg-white" />}>
+    <Suspense fallback={<LoadingCards count={2} height="h-40" />}>
       <ProgressNotesContent />
     </Suspense>
   );
