@@ -4,18 +4,25 @@ import { AppError, sendSuccess } from "../../utils/response.js";
 import {
   addVehicleLog,
   createAdminLesson,
+  createInvoice,
   createVehicle,
   getAdminTimetable,
   getDashboardSummary,
   getLearnerById,
+  listDueInvoices,
   listEnquiries,
+  listExpiringLicences,
+  listInvoices,
   listLearners,
+  listLicences,
   listVehicles,
   reassignAdminLesson,
   reassignBreakdownLessons,
+  recordInvoicePayment,
   toggleInstructorLeave,
   traceTrafficFine,
   updateEnquiry,
+  updateLicenceApplication,
   updateVehicle,
   verifyLearnerKyc,
 } from "./admin.service.js";
@@ -291,12 +298,12 @@ export async function timetable(req, res, next) {
         : null;
     const instructorId =
       typeof req.query.instructor_id === "string" &&
-      uuidParamSchema.safeParse(req.query.instructor_id).success
+        uuidParamSchema.safeParse(req.query.instructor_id).success
         ? req.query.instructor_id
         : null;
     const vehicleId =
       typeof req.query.vehicle_id === "string" &&
-      uuidParamSchema.safeParse(req.query.vehicle_id).success
+        uuidParamSchema.safeParse(req.query.vehicle_id).success
         ? req.query.vehicle_id
         : null;
     const start =
@@ -377,6 +384,51 @@ export async function enquiriesList(req, res, next) {
   }
 }
 
+const licenceStageValues = [
+  "DOCUMENTS_PENDING",
+  "DOCUMENTS_COLLECTED",
+  "LL_APPLIED",
+  "LL_TEST_SCHEDULED",
+  "LL_ISSUED",
+  "DL_ELIGIBLE",
+  "DL_TEST_BOOKED",
+  "DL_PASSED",
+  "DL_FAILED",
+];
+
+const updateLicenceSchema = z
+  .object({
+    stage: z.enum(licenceStageValues).optional(),
+    ll_application_no: z.string().max(80).nullable().optional(),
+    ll_number: z.string().max(80).nullable().optional(),
+    ll_issue_date: dateStrSchema.nullable().optional(),
+    dl_test_date: z
+      .string()
+      .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid test date")
+      .nullable()
+      .optional(),
+    test_vehicle_id: z.string().uuid().nullable().optional(),
+    dl_number: z.string().max(80).nullable().optional(),
+    notes: z.string().max(1000).nullable().optional(),
+  })
+  .refine((obj) => Object.keys(obj).length > 0, "Provide at least one field to update");
+
+const invoiceStatusValues = ["UNPAID", "PARTIAL", "PAID"];
+
+const createInvoiceSchema = z.object({
+  learner_id: z.string().uuid("Select a valid learner"),
+  enrollment_id: z.string().uuid().nullable().optional(),
+  school_fee: z.number().min(0, "School fee cannot be negative"),
+  govt_rto_fee: z.number().min(0, "RTO fee cannot be negative").default(0),
+  due_date: dateStrSchema.nullable().optional(),
+});
+
+const recordPaymentSchema = z.object({
+  amount: z.number().positive("Payment amount must be greater than 0"),
+  method: z.enum(["CASH", "CARD", "UPI"]),
+  reference_no: z.string().max(100).optional(),
+});
+
 export async function editEnquiry(req, res, next) {
   try {
     const parsedId = uuidParamSchema.safeParse(req.params.id);
@@ -389,6 +441,93 @@ export async function editEnquiry(req, res, next) {
     }
     const data = await updateEnquiry(parsedId.data, parsed.data);
     return sendSuccess(res, data, "Enquiry updated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function licencesList(req, res, next) {
+  try {
+    const stage = licenceStageValues.includes(req.query.stage) ? req.query.stage : "all";
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+    const data = await listLicences({ stage, search });
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function expiringLicences(_req, res, next) {
+  try {
+    const data = await listExpiringLicences();
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function editLicence(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid licence ID format", "VALIDATION_ERROR");
+    }
+    const parsed = updateLicenceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid licence update", "VALIDATION_ERROR");
+    }
+    const data = await updateLicenceApplication(parsedId.data, parsed.data);
+    return sendSuccess(res, data, "Licence updated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function invoicesList(req, res, next) {
+  try {
+    const status = invoiceStatusValues.includes(req.query.status) ? req.query.status : "all";
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+    const data = await listInvoices({ status, search });
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function duesList(_req, res, next) {
+  try {
+    const data = await listDueInvoices();
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function addInvoice(req, res, next) {
+  try {
+    const parsed = createInvoiceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid invoice data", "VALIDATION_ERROR");
+    }
+    const data = await createInvoice(parsed.data);
+    return sendSuccess(res, data, "Invoice created", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function addPayment(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid invoice ID format", "VALIDATION_ERROR");
+    }
+    const parsed = recordPaymentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid payment data", "VALIDATION_ERROR");
+    }
+    const data = await recordInvoicePayment(parsedId.data, req.user.id, parsed.data);
+    return sendSuccess(res, data, "Payment recorded", 201);
   } catch (err) {
     return next(err);
   }

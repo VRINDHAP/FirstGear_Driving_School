@@ -3,16 +3,23 @@ import { Router } from "express";
 import { authenticate } from "../../middleware/auth.js";
 import { requireRoles } from "../../middleware/permissions.js";
 import {
+  addInvoice,
   addLesson,
+  addPayment,
   addVehicle,
   createVehicleLog,
   dashboard,
+  duesList,
   editEnquiry,
+  editLicence,
   editVehicle,
   enquiriesList,
+  expiringLicences,
   fineTrace,
+  invoicesList,
   learnerDetail,
   learnersList,
+  licencesList,
   reassignLesson,
   reassignVehicleBreakdown,
   timetable,
@@ -40,3 +47,10 @@ adminRoutes.patch("/lessons/:id/reassign", reassignLesson);
 adminRoutes.patch("/instructors/:id/leave", updateInstructorLeave);
 adminRoutes.get("/enquiries", enquiriesList);
 adminRoutes.patch("/enquiries/:id", editEnquiry);
+adminRoutes.get("/licences", licencesList);
+adminRoutes.get("/licences/expiring", expiringLicences);
+adminRoutes.patch("/licences/:id", editLicence);
+adminRoutes.get("/invoices", invoicesList);
+adminRoutes.post("/invoices", addInvoice);
+adminRoutes.post("/invoices/:id/payments", addPayment);
+adminRoutes.get("/dues", duesList);

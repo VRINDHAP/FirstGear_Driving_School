@@ -251,3 +251,205 @@ export async function getLearnerInvoiceById(user, invoiceId) {
 
   return invoice;
 }
+
+export async function getLearnerLicence(user) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: licence, error } = await supabase
+    .from("licence_applications")
+    .select(
+      `
+      id,
+      stage,
+      rto_office,
+      ll_application_no,
+      ll_number,
+      ll_issue_date,
+      dl_eligible_date,
+      ll_expiry_date,
+      dl_test_date,
+      dl_number,
+      attempt_count,
+      review_rating,
+      review_text,
+      next_course_offered,
+      notes,
+      updated_at,
+      vehicles:test_vehicle_id ( id, code, model_name, registration_no )
+      `
+    )
+    .eq("learner_id", learner.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return licence || null;
+}
+
+export async function submitLicenceReview(user, { review_rating, review_text }) {
+  const rating = Number(review_rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new AppError(400, "review_rating must be an integer between 1 and 5", "BAD_REQUEST");
+  }
+
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: licence, error: findError } = await supabase
+    .from("licence_applications")
+    .select("id, stage")
+    .eq("learner_id", learner.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (findError) throw new AppError(500, findError.message, "DB_ERROR");
+  if (!licence) throw new AppError(404, "Licence application not found", "NOT_FOUND");
+  if (licence.stage !== "DL_PASSED") {
+    throw new AppError(400, "Reviews can only be submitted after passing the DL test", "BAD_REQUEST");
+  }
+
+  const { error: updateError } = await supabase
+    .from("licence_applications")
+    .update({
+      review_rating: rating,
+      review_text: review_text ?? null,
+    })
+    .eq("id", licence.id);
+
+  if (updateError) throw new AppError(500, updateError.message, "DB_ERROR");
+
+  return getLearnerLicence(user);
+}
+
+export async function getQuizQuestions(category) {
+  let query = supabase
+    .from("road_sign_questions")
+    .select(
+      "id, category, question_text, image_url, option_a, option_b, option_c, option_d"
+    )
+    .eq("is_active", true);
+
+  if (category) {
+    query = query.eq("category", category.toUpperCase());
+  }
+
+  const { data: questions, error } = await query;
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return questions || [];
+}
+
+export async function submitQuizAttempt(user, { answers, duration_seconds = 0 }) {
+  if (!Array.isArray(answers) || answers.length === 0) {
+    throw new AppError(400, "answers must be a non-empty array", "BAD_REQUEST");
+  }
+
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const questionIds = answers.map((a) => a.question_id).filter(Boolean);
+  const { data: questions, error: qError } = await supabase
+    .from("road_sign_questions")
+    .select("id, correct_option, explanation")
+    .in("id", questionIds);
+
+  if (qError) throw new AppError(500, qError.message, "DB_ERROR");
+
+  const questionMap = new Map((questions || []).map((q) => [q.id, q]));
+
+  let correctAnswers = 0;
+  const feedback = answers.map((a) => {
+    const q = questionMap.get(a.question_id);
+    const selected = String(a.selected_option || "").toUpperCase();
+    const isCorrect = Boolean(q && selected === q.correct_option);
+    if (isCorrect) correctAnswers += 1;
+
+    return {
+      question_id: a.question_id,
+      selected_option: selected,
+      correct_option: q?.correct_option || null,
+      is_correct: isCorrect,
+      explanation: q?.explanation || null,
+    };
+  });
+
+  const totalQuestions = answers.length;
+  const scorePercent = Number(((correctAnswers / totalQuestions) * 100).toFixed(2));
+  const passed = scorePercent >= 80;
+
+  const { data: attempt, error: saveError } = await supabase
+    .from("quiz_attempts")
+    .insert({
+      learner_id: learner.id,
+      total_questions: totalQuestions,
+      correct_answers: correctAnswers,
+      score_percent: scorePercent,
+      passed,
+      duration_seconds: Math.max(0, Number(duration_seconds) || 0),
+    })
+    .select()
+    .single();
+
+  if (saveError) throw new AppError(500, saveError.message, "DB_ERROR");
+
+  return {
+    attempt,
+    feedback,
+  };
+}
+
+export async function getQuizAttempts(user) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: attempts, error } = await supabase
+    .from("quiz_attempts")
+    .select(
+      "id, total_questions, correct_answers, score_percent, passed, duration_seconds, attempted_at"
+    )
+    .eq("learner_id", learner.id)
+    .order("attempted_at", { ascending: false });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  const list = attempts || [];
+  const recentThree = list.slice(0, 3);
+  const avgRecent =
+    recentThree.length > 0
+      ? recentThree.reduce((s, a) => s + Number(a.score_percent || 0), 0) / recentThree.length
+      : 0;
+  const isTestReady = recentThree.length > 0 && avgRecent >= 80;
+
+  return {
+    attempts: list,
+    is_test_ready: isTestReady,
+  };
+}
