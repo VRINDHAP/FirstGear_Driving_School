@@ -6,7 +6,9 @@ import {
   dashboard,
   invoiceDetail,
   lessons,
+  licence,
   payments,
+  postLicenceReview,
   profile,
   progress,
   updateProfile,
@@ -22,3 +24,5 @@ learnerRoutes.get("/lessons", lessons);
 learnerRoutes.get("/progress", progress);
 learnerRoutes.get("/payments", payments);
 learnerRoutes.get("/invoices/:id", invoiceDetail);
+learnerRoutes.get("/licence", licence);
+learnerRoutes.post("/licence/review", postLicenceReview);

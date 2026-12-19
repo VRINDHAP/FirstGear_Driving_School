@@ -251,3 +251,88 @@ export async function getLearnerInvoiceById(user, invoiceId) {
 
   return invoice;
 }
+
+export async function getLearnerLicence(user) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: licence, error } = await supabase
+    .from("licence_applications")
+    .select(
+      `
+      id,
+      stage,
+      rto_office,
+      ll_application_no,
+      ll_number,
+      ll_issue_date,
+      dl_eligible_date,
+      ll_expiry_date,
+      dl_test_date,
+      dl_number,
+      attempt_count,
+      review_rating,
+      review_text,
+      next_course_offered,
+      notes,
+      updated_at,
+      vehicles:test_vehicle_id ( id, code, model_name, registration_no )
+      `
+    )
+    .eq("learner_id", learner.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return licence || null;
+}
+
+export async function submitLicenceReview(user, { review_rating, review_text }) {
+  const rating = Number(review_rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new AppError(400, "review_rating must be an integer between 1 and 5", "BAD_REQUEST");
+  }
+
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: licence, error: findError } = await supabase
+    .from("licence_applications")
+    .select("id, stage")
+    .eq("learner_id", learner.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (findError) throw new AppError(500, findError.message, "DB_ERROR");
+  if (!licence) throw new AppError(404, "Licence application not found", "NOT_FOUND");
+  if (licence.stage !== "DL_PASSED") {
+    throw new AppError(400, "Reviews can only be submitted after passing the DL test", "BAD_REQUEST");
+  }
+
+  const { error: updateError } = await supabase
+    .from("licence_applications")
+    .update({
+      review_rating: rating,
+      review_text: review_text ?? null,
+    })
+    .eq("id", licence.id);
+
+  if (updateError) throw new AppError(500, updateError.message, "DB_ERROR");
+
+  return getLearnerLicence(user);
+}
