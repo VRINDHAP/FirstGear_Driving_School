@@ -63,3 +63,27 @@ export interface LearnerLesson {
     } | null;
   } | null;
 }
+
+export interface LearnerPayment {
+  id: string;
+  amount: number;
+  method: string;
+  reference_no: string | null;
+  paid_at: string;
+}
+
+export interface LearnerInvoice {
+  id: string;
+  invoice_number: string;
+  school_fee: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  govt_rto_fee: number;
+  total_amount: number;
+  amount_paid: number;
+  balance_due: number;
+  status: string;
+  due_date: string | null;
+  created_at: string;
+  payments: LearnerPayment[];
+}

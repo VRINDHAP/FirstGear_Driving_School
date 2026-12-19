@@ -1,10 +1,163 @@
+"use client";
+
+import { useLearnerPayments } from "@/features/learner/hooks/use-learner-payments";
+
+function formatINR(amount: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(Number(amount || 0));
+}
+
+function statusBadgeClass(status: string) {
+  if (status === "PAID") return "bg-emerald-50 text-emerald-700";
+  if (status === "PARTIAL") return "bg-amber-50 text-amber-700";
+  return "bg-red-50 text-red-700";
+}
+
 export default function LearnerPaymentsPage() {
+  const { data: invoices, isLoading, isError, refetch } = useLearnerPayments();
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-8 w-56 animate-pulse rounded bg-slate-200" />
+        <div className="h-40 animate-pulse rounded-lg border border-slate-200 bg-white" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <p className="font-medium">Could not load your invoices.</p>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="mt-2 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-2">
-      <h1 className="text-2xl font-bold">GST Invoices & Payment History</h1>
-      <p className="text-sm text-muted-foreground">
-        Sooraj — Clear GST invoice showing school fee + 18% GST separately from 0% GST government RTO licence fees.
-      </p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+            Payments &amp; GST Invoices
+          </h1>
+          <p className="text-sm text-slate-500">
+            View your fee breakdown with 18% GST and 0% GST govt RTO fees.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          Print / Save PDF
+        </button>
+      </div>
+
+      {!invoices || invoices.length === 0 ? (
+        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <p className="text-sm text-slate-500">No invoices found yet.</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {invoices.map((inv) => (
+            <div
+              key={inv.id}
+              className="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Invoice {inv.invoice_number}
+                  </h2>
+                  {inv.due_date && (
+                    <p className="text-xs text-slate-500">
+                      Due: {new Date(inv.due_date).toLocaleDateString("en-IN")}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(
+                    inv.status
+                  )}`}
+                >
+                  {inv.status}
+                </span>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-3 border-y border-slate-100 py-3 text-sm sm:grid-cols-3">
+                <div>
+                  <dt className="text-xs text-slate-500">School Fee</dt>
+                  <dd className="font-medium tabular-nums text-slate-900">
+                    {formatINR(inv.school_fee)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">CGST (9%)</dt>
+                  <dd className="font-medium tabular-nums text-slate-900">
+                    {formatINR(inv.cgst_amount)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">SGST (9%)</dt>
+                  <dd className="font-medium tabular-nums text-slate-900">
+                    {formatINR(inv.sgst_amount)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Govt RTO Fee (0% GST)</dt>
+                  <dd className="font-medium tabular-nums text-slate-900">
+                    {formatINR(inv.govt_rto_fee)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Total Amount</dt>
+                  <dd className="font-semibold tabular-nums text-slate-900">
+                    {formatINR(inv.total_amount)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Balance Due</dt>
+                  <dd className="font-semibold tabular-nums text-slate-900">
+                    {formatINR(inv.balance_due)}
+                  </dd>
+                </div>
+              </dl>
+
+              {inv.payments && inv.payments.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-slate-500">
+                    Installments Paid
+                  </p>
+                  {inv.payments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between text-xs text-slate-700"
+                    >
+                      <span>
+                        {p.method}
+                        {p.reference_no ? ` · Ref: ${p.reference_no}` : ""}
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {formatINR(p.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

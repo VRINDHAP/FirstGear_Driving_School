@@ -175,3 +175,79 @@ export async function getLearnerProgress(user) {
 
   return progressLogs || [];
 }
+
+export async function getLearnerPayments(user) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: invoices, error } = await supabase
+    .from("invoices")
+    .select(
+      `
+      id,
+      invoice_number,
+      school_fee,
+      cgst_amount,
+      sgst_amount,
+      govt_rto_fee,
+      total_amount,
+      amount_paid,
+      balance_due,
+      status,
+      due_date,
+      created_at,
+      payments ( id, amount, method, reference_no, paid_at )
+      `
+    )
+    .eq("learner_id", learner.id)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return invoices || [];
+}
+
+export async function getLearnerInvoiceById(user, invoiceId) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: invoice, error } = await supabase
+    .from("invoices")
+    .select(
+      `
+      id,
+      invoice_number,
+      school_fee,
+      cgst_amount,
+      sgst_amount,
+      govt_rto_fee,
+      total_amount,
+      amount_paid,
+      balance_due,
+      status,
+      due_date,
+      created_at,
+      payments ( id, amount, method, reference_no, paid_at )
+      `
+    )
+    .eq("id", invoiceId)
+    .eq("learner_id", learner.id)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!invoice) throw new AppError(404, "Invoice not found", "NOT_FOUND");
+
+  return invoice;
+}

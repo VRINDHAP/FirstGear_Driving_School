@@ -2,7 +2,15 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/auth.js";
 import { requireRoles } from "../../middleware/permissions.js";
-import { dashboard, lessons, profile, progress, updateProfile } from "./learner.controller.js";
+import {
+  dashboard,
+  invoiceDetail,
+  lessons,
+  payments,
+  profile,
+  progress,
+  updateProfile,
+} from "./learner.controller.js";
 
 export const learnerRoutes = Router();
 
@@ -12,3 +20,5 @@ learnerRoutes.get("/profile", profile);
 learnerRoutes.patch("/profile", updateProfile);
 learnerRoutes.get("/lessons", lessons);
 learnerRoutes.get("/progress", progress);
+learnerRoutes.get("/payments", payments);
+learnerRoutes.get("/invoices/:id", invoiceDetail);

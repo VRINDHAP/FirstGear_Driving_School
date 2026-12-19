@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/api-client";
 import type {
   LearnerDashboardSummary,
+  LearnerInvoice,
   LearnerLesson,
   LearnerProfile,
   LearnerProfileUpdate,
@@ -15,4 +16,7 @@ export const learnerApi = {
       body: JSON.stringify(payload),
     }),
   getLessons: () => apiRequest<LearnerLesson[]>("/learner/lessons"),
+  getPayments: () => apiRequest<LearnerInvoice[]>("/learner/payments"),
+  getInvoiceById: (id: string) =>
+    apiRequest<LearnerInvoice>(`/learner/invoices/${id}`),
 };
