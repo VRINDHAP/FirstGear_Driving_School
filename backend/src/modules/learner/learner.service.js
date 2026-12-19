@@ -136,3 +136,42 @@ export async function getLearnerLessons(user) {
 
   return lessons || [];
 }
+
+export async function getLearnerProgress(user) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: progressLogs, error } = await supabase
+    .from("lesson_progress")
+    .select(
+      `
+      id,
+      lesson_id,
+      steering_score,
+      clutch_control_score,
+      gear_shifting_score,
+      reverse_parking_score,
+      hill_start_score,
+      traffic_rules_score,
+      overall_rating,
+      skills_practised,
+      instructor_notes,
+      next_lesson_focus,
+      created_at,
+      lessons ( start_time, end_time, lesson_kind ),
+      instructors ( id, users ( full_name ) )
+      `
+    )
+    .eq("learner_id", learner.id)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return progressLogs || [];
+}

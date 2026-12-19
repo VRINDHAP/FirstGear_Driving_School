@@ -4,6 +4,7 @@ import {
   getDashboardSummary,
   getLearnerLessons,
   getLearnerProfile,
+  getLearnerProgress,
   updateLearnerProfile,
 } from "./learner.service.js";
 
@@ -37,6 +38,15 @@ export async function updateProfile(req, res, next) {
 export async function lessons(req, res, next) {
   try {
     const data = await getLearnerLessons(req.user);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function progress(req, res, next) {
+  try {
+    const data = await getLearnerProgress(req.user);
     return sendSuccess(res, data);
   } catch (err) {
     return next(err);
