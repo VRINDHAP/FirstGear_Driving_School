@@ -53,44 +53,46 @@ FirstGear_Driving_School/
 ├── .env.example                    # Shared environment variable reference
 ├── .gitignore
 │
-├── docs/                           # Per-member handbooks & commit schedules
-│   ├── admin.md                    # Member 1: Admin Portal + Admin API
-│   ├── staff-tutor.md              # Member 2: Staff/Tutor Portal + Staff API
-│   ├── learner.md                  # Member 3: Learner Portal + Learner API
-│   └── parent.md                   # Member 4: Parent Portal + Parent API
+├── docs/                           # Personalized developer handbooks & commit schedules
+│   ├── nandhana-owner.md           # Nandhana: Owner / Admin Portal + Admin API
+│   ├── sooraj-learner.md           # Sooraj: Learner Portal + Learner API
+│   ├── surya-instructor.md         # Surya: Instructor Portal + Instructor API
+│   └── vrindha-staff-parent.md     # Vrindha: Staff / Tutor Desk + Parent Portal & APIs
 │
 ├── frontend/                       # Next.js (App Router) + TS + Tailwind + shadcn/ui
-│   ├── plan.md                     # Frontend engineering standards
+│   ├── plan.md                     # Frontend engineering & strict UI standards
 │   ├── package.json
 │   ├── next.config.ts
 │   ├── tsconfig.json
 │   ├── components.json             # shadcn/ui registry config
 │   ├── public/assets/
 │   └── src/
-│       ├── middleware.ts           # JWT + Role route guard (/admin, /staff, /learner, /parent)
+│       ├── middleware.ts           # JWT + Role route guard (/admin, /learner, /instructor, /staff, /parent)
 │       ├── app/
-│       │   ├── layout.tsx          # Root providers (TanStack Query, Auth, WebSocket, Toaster)
-│       │   ├── page.tsx            # Landing / Portal redirect
+│       │   ├── layout.tsx          # Root providers (TanStack Query, WebSocket)
+│       │   ├── page.tsx            # Landing / Portal directory
 │       │   ├── (auth)/             # Shared login & trial/registration pages
-│       │   ├── admin/              # [MEMBER 1] /admin/* pages
-│       │   ├── staff/              # [MEMBER 2] /staff/* pages (Instructors & Office Staff)
-│       │   ├── learner/            # [MEMBER 3] /learner/* pages
-│       │   └── parent/             # [MEMBER 4] /parent/* pages
+│       │   ├── admin/              # [NANDHANA] /admin/* Owner & Operations pages
+│       │   ├── learner/            # [SOORAJ]   /learner/* Student pages
+│       │   ├── instructor/         # [SURYA]    /instructor/* Driving Instructor pages
+│       │   ├── staff/              # [VRINDHA]  /staff/* Office Staff & Tutor Desk pages
+│       │   └── parent/             # [VRINDHA]  /parent/* Parent / Guardian pages
 │       ├── features/               # Strictly isolated domain code per member
-│       │   ├── admin/              # [MEMBER 1] components/, hooks/, api.ts, types.ts
-│       │   ├── staff/              # [MEMBER 2] components/, hooks/, api.ts, types.ts
-│       │   ├── learner/            # [MEMBER 3] components/, hooks/, api.ts, types.ts
-│       │   └── parent/             # [MEMBER 4] components/, hooks/, api.ts, types.ts
+│       │   ├── admin/              # [NANDHANA] components/, hooks/, api.ts, types.ts
+│       │   ├── learner/            # [SOORAJ]   components/, hooks/, api.ts, types.ts
+│       │   ├── instructor/         # [SURYA]    components/, hooks/, api.ts, types.ts
+│       │   ├── staff/              # [VRINDHA]  components/, hooks/, api.ts, types.ts
+│       │   └── parent/             # [VRINDHA]  components/, hooks/, api.ts, types.ts
 │       ├── components/
 │       │   ├── ui/                 # Shared shadcn/ui primitives
-│       │   ├── shared/             # PortalShell, TimetableCalendar, RoleGuard, StatusBadge
-│       │   └── providers/          # QueryProvider, AuthProvider, WebSocketProvider
+│       │   ├── shared/             # PortalShell, TimetableCalendar
+│       │   └── providers/          # AppProviders (TanStack Query + WebSocket)
 │       ├── lib/                    # api-client.ts, websocket.ts, supabase.ts, auth.ts, utils.ts
 │       └── types/shared.ts         # Shared DTOs & enums
 │
 ├── backend/                        # FastAPI + SQLAlchemy + Alembic + WebSockets
 │   ├── plan.md                     # Backend engineering standards
-│   ├── main.py                     # App factory, CORS, routers, WebSocket endpoint
+│   ├── main.py                     # App factory, CORS, routers, WebSocket mount
 │   ├── config.py                   # Pydantic Settings
 │   ├── database.py                 # SQLAlchemy engine & SessionLocal
 │   ├── requirements.txt
@@ -107,11 +109,12 @@ FirstGear_Driving_School/
 │   │   ├── schemas.py              # Shared Pydantic schemas & enums
 │   │   └── utils.py                # GST math, 3h cancellation, 30d/6m licence helpers
 │   └── modules/
-│       ├── auth/                   # Shared login, register, /me, refresh
-│       ├── admin/                  # [MEMBER 1] router.py, service.py, schemas.py
-│       ├── staff/                  # [MEMBER 2] router.py, service.py, schemas.py
-│       ├── learner/                # [MEMBER 3] router.py, service.py, schemas.py
-│       └── parent/                 # [MEMBER 4] router.py, service.py, schemas.py
+│       ├── auth/                   # Shared login, register, /me
+│       ├── admin/                  # [NANDHANA] router.py, service.py, schemas.py
+│       ├── learner/                # [SOORAJ]   router.py, service.py, schemas.py
+│       ├── instructor/             # [SURYA]    router.py, service.py, schemas.py
+│       ├── staff/                  # [VRINDHA]  router.py, service.py, schemas.py
+│       └── parent/                 # [VRINDHA]  router.py, service.py, schemas.py
 │
 └── database/
     ├── schema.sql                  # Full PostgreSQL DDL (Supabase-compatible)
@@ -123,22 +126,23 @@ FirstGear_Driving_School/
 ## 3. Shared Roles & RBAC Matrix
 
 Enum `UserRole`:
-- `ADMIN` — School Owner / Operations Manager (`/admin/*`, `/api/v1/admin/*`)
-- `STAFF` — Office Staff & Driving Instructors/Tutors (`/staff/*`, `/api/v1/staff/*`) — sub-typed by `staff_type`: `INSTRUCTOR` | `OFFICE`
-- `LEARNER` — Enrolled / Trial Student (`/learner/*`, `/api/v1/learner/*`)
-- `PARENT` — Linked Parent / Guardian (`/parent/*`, `/api/v1/parent/*`)
+- `ADMIN` — **Nandhana**: School Owner / Operations Manager (`/admin/*`, `/api/v1/admin/*`)
+- `LEARNER` — **Sooraj**: Enrolled / Trial Student (`/learner/*`, `/api/v1/learner/*`)
+- `INSTRUCTOR` — **Surya**: Driving Instructor (`/instructor/*`, `/api/v1/instructor/*`)
+- `STAFF` — **Vrindha**: Office Staff / Tutor Desk (`/staff/*`, `/api/v1/staff/*`)
+- `PARENT` — **Vrindha**: Linked Parent / Guardian (`/parent/*`, `/api/v1/parent/*`)
 
-| Resource | ADMIN | STAFF (Office/Tutor) | LEARNER | PARENT |
-| :--- | :---: | :---: | :---: | :---: |
-| Enquiries & Admissions | CRUD | CRUD | Create (Trial) | Read (Own child) |
-| Learners & KYC | CRUD | Read/Update | Read/Update Self | Read Linked Child |
-| Timetable / Lessons | CRUD + Reassign | View/Create/Complete | View/Book/Reschedule Self | Read Linked Child |
-| Progress Skill Logs | Read | Create/Read | Read Self | Read Linked Child |
-| Road-Sign Quiz | CRUD Questions | Read Readiness | Take Quiz / History | Read Scores |
-| Vehicles & Fleet | CRUD + Costs + Fines | Report Breakdown / Read | Read Assigned Vehicle | — |
-| RTO Licences | CRUD + Alerts | Update Stages | Read Self + Upload Docs | Read Linked Child |
-| Invoices & Payments | CRUD + Reports | Record Payment | View/Pay Own Invoices | View/Pay Child Invoices |
-| Instructor Payroll | CRUD + Generate | Read Own Payout | — | — |
+| Resource | ADMIN (Nandhana) | INSTRUCTOR (Surya) | STAFF (Vrindha) | LEARNER (Sooraj) | PARENT (Vrindha) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Enquiries & Admissions | CRUD | — | CRUD | Create (Trial) | Read (Own child) |
+| Learners & KYC | CRUD / Verify | Read History | Read / Upload | Read / Update Self | Read Linked Child |
+| Timetable / Lessons | CRUD + Reassign | View / Start / Complete | View / Assist | View / Book / Reschedule Self | Read Linked Child |
+| Progress Skill Logs | Read | Create / Read | Read | Read Self | Read Linked Child |
+| Road-Sign Quiz | CRUD Questions | Read Readiness | Read Readiness | Take Quiz / History | Read Scores |
+| Vehicles & Fleet | CRUD + Costs + Fines | Report Breakdown | Read | Read Assigned Vehicle | — |
+| RTO Licences | CRUD + Alerts | — | Update Stages | Read Self + Review | Read Linked Child |
+| Invoices & Payments | CRUD + Reports | — | Record Payment | View / Pay Own Invoices | View / Pay Child Invoices |
+| Instructor Payroll | CRUD + Generate | Read Own Payout | — | — | — |
 
 ---
 
@@ -166,10 +170,11 @@ Enum `UserRole`:
   ```
 - **Route Prefixes**:
   - `/api/v1/auth/*` — Shared Authentication
-  - `/api/v1/admin/*` — Member 1
-  - `/api/v1/staff/*` — Member 2
-  - `/api/v1/learner/*` — Member 3
-  - `/api/v1/parent/*` — Member 4
+  - `/api/v1/admin/*` — Nandhana (Owner / Admin)
+  - `/api/v1/learner/*` — Sooraj (Learner)
+  - `/api/v1/instructor/*` — Surya (Instructor)
+  - `/api/v1/staff/*` — Vrindha (Staff / Tutor Desk)
+  - `/api/v1/parent/*` — Vrindha (Parent Portal)
 
 ---
 
@@ -218,10 +223,10 @@ All tables live in `database/schema.sql` and `backend/shared/models.py`:
 ```text
 main (protected — deployable production only)
  └── dev (integration branch — merge PRs here daily)
-      ├── feat/admin-<feature>     (Member 1)
-      ├── feat/staff-<feature>     (Member 2)
-      ├── feat/learner-<feature>   (Member 3)
-      └── feat/parent-<feature>    (Member 4)
+      ├── feat/nandhana-<feature>  (Nandhana — Owner / Admin)
+      ├── feat/sooraj-<feature>    (Sooraj   — Learner)
+      ├── feat/surya-<feature>     (Surya    — Instructor)
+      └── feat/vrindha-<feature>   (Vrindha  — Staff / Tutor Desk & Parent)
 ```
 
 ### 7.2 Regular Commit Rules (Strictly Enforced for All 4 Members)
@@ -229,12 +234,11 @@ main (protected — deployable production only)
 2. **Push Daily**: Push your feature branch to GitHub at the end of every work session so teammates can track progress and CI/reviews stay continuous.
 3. **Pull `dev` Before Starting**: Run `git fetch origin && git rebase origin/dev` (or merge `origin/dev`) at the start of every session.
 4. **Conventional Commit Format**:
-   - `feat(admin): add vehicle breakdown reassignment endpoint`
-   - `feat(staff): implement post-lesson skill rating form`
-   - `feat(learner): add React Big Calendar self-booking view`
-   - `feat(parent): display child attendance and licence countdown`
-   - `fix(backend): enforce 3-hour late cancellation deduction`
-   - `docs(learner): update progress checklist`
+   - `feat(admin): add vehicle breakdown reassignment endpoint` *(Nandhana)*
+   - `feat(learner): add React Big Calendar self-booking view` *(Sooraj)*
+   - `feat(instructor): implement mobile post-lesson skill rating form` *(Surya)*
+   - `feat(staff): add 1-click trial-to-admission conversion endpoint` *(Vrindha)*
+   - `feat(parent): display child attendance and licence countdown` *(Vrindha)*
 5. **Strict File Ownership (Zero Merge Conflicts)**:
    - Edit ONLY your assigned portal (`frontend/src/app/<role>/`, `frontend/src/features/<role>/`) and backend module (`backend/modules/<role>/`).
    - If you need a change in shared files (`backend/shared/models.py`, `backend/core/`, `frontend/src/components/ui/`, `frontend/src/lib/`), announce it in team chat and open a small, dedicated `chore(shared): ...` PR first!

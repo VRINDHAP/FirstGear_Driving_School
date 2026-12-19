@@ -1,4 +1,4 @@
-"""Member 3 (Learner Portal) — Pydantic request/response schemas."""
+"""Sooraj (Learner Portal) — Pydantic request/response schemas."""
 
 from decimal import Decimal
 from pydantic import BaseModel

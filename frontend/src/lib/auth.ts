@@ -26,6 +26,8 @@ export function getPortalHomeByRole(role: UserRole): string {
   switch (role) {
     case "ADMIN":
       return "/admin/dashboard";
+    case "INSTRUCTOR":
+      return "/instructor/dashboard";
     case "STAFF":
       return "/staff/dashboard";
     case "LEARNER":

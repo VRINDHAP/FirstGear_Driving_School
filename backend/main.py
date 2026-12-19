@@ -6,6 +6,7 @@ from core.security import decode_token
 from core.websocket import ws_manager
 from modules.admin.router import router as admin_router
 from modules.auth.router import router as auth_router
+from modules.instructor.router import router as instructor_router
 from modules.learner.router import router as learner_router
 from modules.parent.router import router as parent_router
 from modules.staff.router import router as staff_router
@@ -27,10 +28,11 @@ app.add_middleware(
 
 # Register Modular API Routers
 app.include_router(auth_router, prefix=f"{settings.api_v1_prefix}/auth", tags=["Auth"])
-app.include_router(admin_router, prefix=f"{settings.api_v1_prefix}/admin", tags=["Admin Portal"])
-app.include_router(staff_router, prefix=f"{settings.api_v1_prefix}/staff", tags=["Staff / Tutor Portal"])
-app.include_router(learner_router, prefix=f"{settings.api_v1_prefix}/learner", tags=["Learner Portal"])
-app.include_router(parent_router, prefix=f"{settings.api_v1_prefix}/parent", tags=["Parent Portal"])
+app.include_router(admin_router, prefix=f"{settings.api_v1_prefix}/admin", tags=["Owner / Admin (Nandhana)"])
+app.include_router(learner_router, prefix=f"{settings.api_v1_prefix}/learner", tags=["Learner (Sooraj)"])
+app.include_router(instructor_router, prefix=f"{settings.api_v1_prefix}/instructor", tags=["Instructor (Surya)"])
+app.include_router(staff_router, prefix=f"{settings.api_v1_prefix}/staff", tags=["Staff / Tutor Desk (Vrindha)"])
+app.include_router(parent_router, prefix=f"{settings.api_v1_prefix}/parent", tags=["Parent Portal (Vrindha)"])
 
 
 @app.get("/health", tags=["Health"])

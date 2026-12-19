@@ -1,4 +1,4 @@
-"""Member 4 (Parent Portal) — Business logic & strict parent-child ownership guard."""
+"""Vrindha (Parent Portal) — Business logic & strict parent-child ownership guard."""
 
 from decimal import Decimal
 from uuid import UUID

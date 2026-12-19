@@ -1,4 +1,4 @@
-"""Member 3 (Learner Portal) — FastAPI routes (/api/v1/learner/*)."""
+"""Sooraj (Learner Portal) — FastAPI routes (/api/v1/learner/*)."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

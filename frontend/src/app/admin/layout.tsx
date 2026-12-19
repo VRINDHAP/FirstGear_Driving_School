@@ -14,7 +14,7 @@ const ADMIN_NAV: PortalNavItem[] = [
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell portalTitle="Admin Portal" portalBadge="Member 1" navItems={ADMIN_NAV}>
+    <PortalShell portalTitle="Owner / Admin Portal" portalBadge="Nandhana" navItems={ADMIN_NAV}>
       {children}
     </PortalShell>
   );

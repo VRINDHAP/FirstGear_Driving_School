@@ -9,10 +9,10 @@
 
 | Member | Route Pages | Isolated Feature Directory |
 | :--- | :--- | :--- |
-| **Member 1 (Admin)** | `src/app/admin/**` | `src/features/admin/**` |
-| **Member 2 (Staff/Tutor)** | `src/app/staff/**` | `src/features/staff/**` |
-| **Member 3 (Learner)** | `src/app/learner/**` | `src/features/learner/**` |
-| **Member 4 (Parent)** | `src/app/parent/**` | `src/features/parent/**` |
+| **Nandhana** (Owner / Admin) | `src/app/admin/**` | `src/features/admin/**` |
+| **Sooraj** (Learner) | `src/app/learner/**` | `src/features/learner/**` |
+| **Surya** (Instructor) | `src/app/instructor/**` | `src/features/instructor/**` |
+| **Vrindha** (Staff / Tutor Desk & Parent) | `src/app/staff/**`<br>`src/app/parent/**` | `src/features/staff/**`<br>`src/features/parent/**` |
 | **Shared (PR required)** | `src/app/(auth)/**`, `src/components/ui/**`, `src/components/shared/**`, `src/lib/**`, `src/types/**`, `src/middleware.ts` |
 
 ---

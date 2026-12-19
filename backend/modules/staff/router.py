@@ -1,4 +1,4 @@
-"""Member 2 (Staff / Tutor Portal) — FastAPI routes (/api/v1/staff/*)."""
+"""Vrindha (Staff / Tutor Desk) — FastAPI routes (/api/v1/staff/*)."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ router = APIRouter(dependencies=[Depends(require_roles(UserRole.STAFF, UserRole.
 @router.get("/dashboard", response_model=ApiResponse[StaffDashboardSummary])
 def staff_dashboard(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.STAFF, UserRole.ADMIN)),
+    _: User = Depends(require_roles(UserRole.STAFF, UserRole.ADMIN)),
 ) -> ApiResponse[StaffDashboardSummary]:
-    data = get_staff_dashboard(db, current_user)
+    data = get_staff_dashboard(db)
     return ApiResponse(data=data)

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PORTAL_ROLE_MAP: Record<string, string[]> = {
   "/admin": ["ADMIN"],
+  "/instructor": ["INSTRUCTOR", "ADMIN"],
   "/staff": ["STAFF", "ADMIN"],
   "/learner": ["LEARNER"],
   "/parent": ["PARENT"],
@@ -28,5 +29,11 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/staff/:path*", "/learner/:path*", "/parent/:path*"],
+  matcher: [
+    "/admin/:path*",
+    "/instructor/:path*",
+    "/staff/:path*",
+    "/learner/:path*",
+    "/parent/:path*",
+  ],
 };

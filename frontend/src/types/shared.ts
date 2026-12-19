@@ -1,4 +1,4 @@
-export type UserRole = "ADMIN" | "STAFF" | "LEARNER" | "PARENT";
+export type UserRole = "ADMIN" | "INSTRUCTOR" | "STAFF" | "LEARNER" | "PARENT";
 
 export type GenderType = "MALE" | "FEMALE" | "OTHER";
 

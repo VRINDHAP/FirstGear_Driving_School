@@ -6,7 +6,7 @@ export default function AdminDashboardPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Owner & Operations Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Member 1 — Live revenue, outstanding dues, active breakdowns, and RTO expiry alerts.
+          Nandhana — Live revenue, outstanding dues, active breakdowns, and RTO expiry alerts.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

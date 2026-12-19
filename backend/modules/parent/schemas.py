@@ -1,4 +1,4 @@
-"""Member 4 (Parent Portal) — Pydantic request/response schemas."""
+"""Vrindha (Parent Portal) — Pydantic request/response schemas."""
 
 from decimal import Decimal
 from uuid import UUID

@@ -30,14 +30,14 @@ Built as **one unified full-stack platform** with **4 role-based responsive port
 
 ## Team Ownership (4 Developers)
 
-Every team member owns **one complete vertical slice** (Frontend Portal + Feature Module + Backend API Module). Read the Master Plan first, then follow your dedicated guide:
+Every team member owns cleanly isolated frontend and backend folders for zero merge conflicts. Read [`plan.md`](plan.md) first, then follow your personal handbook:
 
-| Member | Portal | Frontend Paths | Backend Path | Member Guide |
+| Developer | Responsibility | Frontend Paths | Backend Paths | Personal Handbook |
 | :--- | :--- | :--- | :--- | :--- |
-| **Member 1** | **Admin Portal** (Owner / Operations) | `frontend/src/app/admin/`<br>`frontend/src/features/admin/` | `backend/modules/admin/` | [`docs/admin.md`](docs/admin.md) |
-| **Member 2** | **Staff / Tutor Portal** (Instructors & Office) | `frontend/src/app/staff/`<br>`frontend/src/features/staff/` | `backend/modules/staff/` | [`docs/staff-tutor.md`](docs/staff-tutor.md) |
-| **Member 3** | **Learner Portal** (Students) | `frontend/src/app/learner/`<br>`frontend/src/features/learner/` | `backend/modules/learner/` | [`docs/learner.md`](docs/learner.md) |
-| **Member 4** | **Parent Portal** (Parents / Guardians) | `frontend/src/app/parent/`<br>`frontend/src/features/parent/` | `backend/modules/parent/` | [`docs/parent.md`](docs/parent.md) |
+| **Nandhana** | **Owner / Admin Portal** | `frontend/src/app/admin/`<br>`frontend/src/features/admin/` | `backend/modules/admin/` | [`docs/nandhana-owner.md`](docs/nandhana-owner.md) |
+| **Sooraj** | **Learner Portal** | `frontend/src/app/learner/`<br>`frontend/src/features/learner/` | `backend/modules/learner/` | [`docs/sooraj-learner.md`](docs/sooraj-learner.md) |
+| **Surya** | **Instructor Portal** | `frontend/src/app/instructor/`<br>`frontend/src/features/instructor/` | `backend/modules/instructor/` | [`docs/surya-instructor.md`](docs/surya-instructor.md) |
+| **Vrindha** | **Staff / Tutor Desk & Parent Portal** | `frontend/src/app/staff/` & `parent/`<br>`frontend/src/features/staff/` & `parent/` | `backend/modules/staff/`<br>`backend/modules/parent/` | [`docs/vrindha-staff-parent.md`](docs/vrindha-staff-parent.md) |
 
 ### Master Documentation
 - **[`plan.md`](plan.md)** — Master architecture, database schema, API contracts, WebSocket events, business rules, and Git workflow.
@@ -85,7 +85,7 @@ npm run dev
 
 ## Git & Commit Discipline (Mandatory for All 4 Members)
 
-- **Never push directly to `main`.** Work on `dev` or feature branches (`feat/admin-*`, `feat/staff-*`, `feat/learner-*`, `feat/parent-*`).
-- **Commit regularly** — make small, atomic commits after every completed component, hook, endpoint, or bug fix (minimum 2–3 meaningful commits per work session).
-- Follow **Conventional Commits**: `feat(admin): ...`, `fix(staff): ...`, `feat(learner): ...`, `feat(parent): ...`.
+- **Never push directly to `main`.** Work on feature branches off `dev`: `feat/nandhana-*`, `feat/sooraj-*`, `feat/surya-*`, `feat/vrindha-*`.
+- **Commit regularly** — make small, atomic commits every 45–90 minutes (minimum 2–3 meaningful commits per work session) and push daily.
+- Follow **Conventional Commits**: `feat(admin): ...`, `feat(learner): ...`, `feat(instructor): ...`, `feat(staff): ...`, `feat(parent): ...`.
 - Only edit files inside your owned directories unless coordinated with the team via a PR.

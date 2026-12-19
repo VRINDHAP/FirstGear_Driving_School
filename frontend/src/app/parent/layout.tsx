@@ -12,7 +12,7 @@ const PARENT_NAV: PortalNavItem[] = [
 
 export default function ParentLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell portalTitle="Parent / Guardian Portal" portalBadge="Member 4" navItems={PARENT_NAV}>
+    <PortalShell portalTitle="Parent Portal" portalBadge="Vrindha" navItems={PARENT_NAV}>
       {children}
     </PortalShell>
   );

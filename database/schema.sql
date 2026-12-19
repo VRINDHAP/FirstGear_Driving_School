@@ -9,7 +9,7 @@ CREATE EXTENSION IF NOT EXISTS "btree_gist";
 -- ============================================================================
 -- ENUM TYPES
 -- ============================================================================
-CREATE TYPE user_role AS ENUM ('ADMIN', 'STAFF', 'LEARNER', 'PARENT');
+CREATE TYPE user_role AS ENUM ('ADMIN', 'INSTRUCTOR', 'STAFF', 'LEARNER', 'PARENT');
 CREATE TYPE gender_type AS ENUM ('MALE', 'FEMALE', 'OTHER');
 CREATE TYPE staff_type AS ENUM ('INSTRUCTOR', 'OFFICE');
 CREATE TYPE shift_type AS ENUM ('MORNING', 'EVENING', 'FULL_DAY');

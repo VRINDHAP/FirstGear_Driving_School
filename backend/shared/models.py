@@ -24,6 +24,7 @@ from database import Base
 
 class UserRole(str, enum.Enum):
     ADMIN = "ADMIN"
+    INSTRUCTOR = "INSTRUCTOR"
     STAFF = "STAFF"
     LEARNER = "LEARNER"
     PARENT = "PARENT"

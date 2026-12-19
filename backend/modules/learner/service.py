@@ -1,4 +1,4 @@
-"""Member 3 (Learner Portal) — Business logic & database queries."""
+"""Sooraj (Learner Portal) — Business logic & database queries."""
 
 from decimal import Decimal
 

@@ -6,7 +6,7 @@ export default function StaffTimetablePage() {
       <div>
         <h1 className="text-2xl font-bold">Instructor Timetable</h1>
         <p className="text-sm text-muted-foreground">
-          Member 2 — Live schedule showing learner pick-up addresses, vehicles, and instant check-in/completion.
+          Vrindha — Live schedule showing learner pick-up addresses, vehicles, and instant check-in/completion.
         </p>
       </div>
       <TimetableCalendar events={[]} defaultView="day" />

@@ -6,7 +6,7 @@ export default function ParentDashboardPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Parent Overview</h1>
         <p className="text-sm text-muted-foreground">
-          Member 4 — Monitor your child&apos;s lesson progress, attendance, RTO readiness, and fee balance at a glance.
+          Vrindha — Monitor your child&apos;s lesson progress, attendance, RTO readiness, and fee balance at a glance.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">

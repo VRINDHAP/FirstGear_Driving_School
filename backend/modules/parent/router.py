@@ -1,4 +1,4 @@
-"""Member 4 (Parent Portal) — FastAPI routes (/api/v1/parent/*)."""
+"""Vrindha (Parent Portal) — FastAPI routes (/api/v1/parent/*)."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

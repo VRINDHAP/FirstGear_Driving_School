@@ -4,32 +4,39 @@ import { Badge } from "@/components/ui/badge";
 
 const PORTALS = [
   {
-    title: "Admin Portal",
-    owner: "Member 1",
+    title: "Owner / Admin Portal",
+    owner: "Nandhana",
     href: "/admin/dashboard",
     description:
-      "Owner analytics, enquiries CRM, fleet & breakdown reassignment, traffic fine tracing, RTO pipeline, GST invoicing, and instructor payroll.",
-  },
-  {
-    title: "Staff / Tutor Portal",
-    owner: "Member 2",
-    href: "/staff/dashboard",
-    description:
-      "Mobile-first instructor schedule, post-lesson skill notes, urgent car breakdown reporting, admissions conversion, and RTO tracking.",
+      "Owner analytics, master timetable, fleet & breakdown reassignment, traffic fine tracing, RTO pipeline, GST billing, and instructor payroll.",
   },
   {
     title: "Learner Portal",
-    owner: "Member 3",
+    owner: "Sooraj",
     href: "/learner/dashboard",
     description:
       "Self-book & reschedule lessons (3h cancellation rule), upload KYC & digital signature, road-sign mock quiz, licence milestones, and GST bills.",
   },
   {
+    title: "Instructor Portal",
+    owner: "Surya",
+    href: "/instructor/dashboard",
+    description:
+      "Mobile-first daily schedule with pickup locations, post-lesson skill notes, learner history lookup, urgent car breakdown alerts, and teaching hours.",
+  },
+  {
+    title: "Staff / Tutor Desk",
+    owner: "Vrindha",
+    href: "/staff/dashboard",
+    description:
+      "Enquiries CRM (calls, walk-ins, WhatsApp), 1-click trial-to-admission KYC onboarding, RTO licence tracking, and walk-in fee collection.",
+  },
+  {
     title: "Parent Portal",
-    owner: "Member 4",
+    owner: "Vrindha",
     href: "/parent/dashboard",
     description:
-      "Monitor linked child's schedule, attendance, lesson-by-lesson skill ratings, RTO licence countdowns, and transparent fee dues.",
+      "Monitor linked child's schedule, attendance, lesson-by-lesson skill ratings, RTO licence countdowns, and transparent GST fee dues.",
   },
 ];
 
@@ -55,7 +62,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {PORTALS.map((portal) => (
           <Link key={portal.href} href={portal.href} className="group block">
             <Card className="h-full transition-shadow group-hover:shadow-md">
