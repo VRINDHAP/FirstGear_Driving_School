@@ -3,7 +3,15 @@ import type {
   AvailabilityUpdateRequest,
   AvailabilityUpdateResponse,
   InstructorDashboardSummary,
+  InstructorLearnerListItem,
   InstructorLessonItem,
+  InstructorPayrollResponse,
+  InstructorVehicleItem,
+  LearnerHistoryDetail,
+  LessonProgressPayload,
+  LessonProgressResponse,
+  ReportBreakdownPayload,
+  ReportBreakdownResponse,
   StartLessonResponse,
 } from "@/features/instructor/types";
 
@@ -31,4 +39,33 @@ export const instructorApi = {
     apiRequest<StartLessonResponse>(`/instructor/lessons/${lessonId}/start`, {
       method: "POST",
     }),
+
+  submitProgress: (lessonId: string, payload: LessonProgressPayload) =>
+    apiRequest<LessonProgressResponse>(`/instructor/lessons/${lessonId}/progress`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  searchLearners: (q = "") => {
+    const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return apiRequest<InstructorLearnerListItem[]>(`/instructor/learners${qs}`);
+  },
+
+  getLearnerHistory: (learnerId: string) =>
+    apiRequest<LearnerHistoryDetail>(`/instructor/learners/${learnerId}/history`),
+
+  getVehicles: () =>
+    apiRequest<InstructorVehicleItem[]>("/instructor/vehicles"),
+
+  reportBreakdown: (vehicleId: string, payload: ReportBreakdownPayload) =>
+    apiRequest<ReportBreakdownResponse>(
+      `/instructor/vehicles/${vehicleId}/breakdown`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  getPayroll: () =>
+    apiRequest<InstructorPayrollResponse>("/instructor/payroll"),
 };
