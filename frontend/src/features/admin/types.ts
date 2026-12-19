@@ -407,3 +407,128 @@ export interface UpdateEnquiryPayload {
   follow_up_date?: string | null;
   notes?: string | null;
 }
+
+export type LicenceStage =
+  | "DOCUMENTS_PENDING"
+  | "DOCUMENTS_COLLECTED"
+  | "LL_APPLIED"
+  | "LL_TEST_SCHEDULED"
+  | "LL_ISSUED"
+  | "DL_ELIGIBLE"
+  | "DL_TEST_BOOKED"
+  | "DL_PASSED"
+  | "DL_FAILED";
+
+export type LicenceExpiryTier = "EXPIRED" | "7_DAYS" | "14_DAYS" | "30_DAYS" | "OK";
+
+export interface AdminLicenceItem {
+  id: string;
+  learner_id: string;
+  learner_name: string;
+  learner_phone: string | null;
+  primary_vehicle_id: string | null;
+  primary_vehicle_code: string | null;
+  test_vehicle_id: string | null;
+  test_vehicle_code: string | null;
+  stage: LicenceStage;
+  rto_office: string;
+  ll_application_no: string | null;
+  ll_number: string | null;
+  ll_issue_date: string | null;
+  dl_eligible_date: string | null;
+  ll_expiry_date: string | null;
+  dl_test_date: string | null;
+  dl_number: string | null;
+  attempt_count: number;
+  notes: string | null;
+  days_to_expiry: number | null;
+  expiry_tier: LicenceExpiryTier;
+  is_dl_eligible: boolean;
+  updated_at: string;
+}
+
+export interface AdminLicencesResponse {
+  licences: AdminLicenceItem[];
+  vehicles: AdminVehicleOption[];
+  summary: {
+    total: number;
+    expiring_30d_count: number;
+    dl_ready_or_booked_count: number;
+    dl_passed_count: number;
+  };
+}
+
+export interface UpdateLicencePayload {
+  stage?: LicenceStage;
+  ll_application_no?: string | null;
+  ll_number?: string | null;
+  ll_issue_date?: string | null;
+  dl_test_date?: string | null;
+  test_vehicle_id?: string | null;
+  dl_number?: string | null;
+  notes?: string | null;
+}
+
+export type InvoiceStatus = "UNPAID" | "PARTIAL" | "PAID";
+export type PaymentMethod = "CASH" | "CARD" | "UPI";
+
+export interface AdminInvoicePayment {
+  id: string;
+  amount: number;
+  method: PaymentMethod;
+  reference_no: string | null;
+  paid_at: string;
+}
+
+export interface AdminInvoiceItem {
+  id: string;
+  invoice_number: string;
+  learner_id: string;
+  learner_name: string;
+  learner_phone: string | null;
+  school_fee: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  govt_rto_fee: number;
+  total_amount: number;
+  amount_paid: number;
+  balance_due: number;
+  status: InvoiceStatus;
+  due_date: string | null;
+  created_at: string;
+  payments: AdminInvoicePayment[];
+}
+
+export interface AdminInvoiceLearnerOption {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  active_enrollment_id: string | null;
+  default_school_fee: number;
+  default_govt_rto_fee: number;
+}
+
+export interface AdminInvoicesResponse {
+  invoices: AdminInvoiceItem[];
+  learners: AdminInvoiceLearnerOption[];
+  summary: {
+    total_billed_inr: number;
+    total_collected_inr: number;
+    total_dues_inr: number;
+    total_gst_inr: number;
+  };
+}
+
+export interface CreateInvoicePayload {
+  learner_id: string;
+  enrollment_id?: string | null;
+  school_fee: number;
+  govt_rto_fee: number;
+  due_date?: string | null;
+}
+
+export interface RecordPaymentPayload {
+  amount: number;
+  method: PaymentMethod;
+  reference_no?: string;
+}

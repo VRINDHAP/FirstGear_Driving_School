@@ -2,25 +2,32 @@ import { apiRequest } from "@/lib/api-client";
 import type {
   AdminDashboardSummary,
   AdminEnquiriesResponse,
+  AdminInvoicesResponse,
   AdminLearnerDetail,
   AdminLearnerSummary,
+  AdminLicencesResponse,
   AdminTimetableLesson,
   AdminTimetableResponse,
   AdminVehicleItem,
   AdminVehicleLog,
   AdminVehiclesResponse,
+  CreateInvoicePayload,
   CreateLessonPayload,
   CreateVehicleLogPayload,
   DashboardPeriod,
   EnquirySource,
   EnquiryStatus,
+  InvoiceStatus,
   KycFilter,
   LessonStatus,
+  LicenceStage,
   ReassignBreakdownResult,
   ReassignLessonPayload,
+  RecordPaymentPayload,
   TraceTrafficFinePayload,
   TraceTrafficFineResponse,
   UpdateEnquiryPayload,
+  UpdateLicencePayload,
   VehicleStatus,
   VerifyKycResponse,
 } from "@/features/admin/types";
@@ -130,6 +137,40 @@ export const adminApi = {
   updateEnquiry: (enquiryId: string, payload: UpdateEnquiryPayload) =>
     apiRequest(`/admin/enquiries/${enquiryId}`, {
       method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getLicences: (filters: { stage?: LicenceStage | "all"; search?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (filters.stage && filters.stage !== "all") query.set("stage", filters.stage);
+    if (filters.search?.trim()) query.set("search", filters.search.trim());
+    const qs = query.toString();
+    return apiRequest<AdminLicencesResponse>(`/admin/licences${qs ? `?${qs}` : ""}`);
+  },
+
+  updateLicence: (licenceId: string, payload: UpdateLicencePayload) =>
+    apiRequest(`/admin/licences/${licenceId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getInvoices: (filters: { status?: InvoiceStatus | "all"; search?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (filters.status && filters.status !== "all") query.set("status", filters.status);
+    if (filters.search?.trim()) query.set("search", filters.search.trim());
+    const qs = query.toString();
+    return apiRequest<AdminInvoicesResponse>(`/admin/invoices${qs ? `?${qs}` : ""}`);
+  },
+
+  createInvoice: (payload: CreateInvoicePayload) =>
+    apiRequest("/admin/invoices", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  recordPayment: (invoiceId: string, payload: RecordPaymentPayload) =>
+    apiRequest(`/admin/invoices/${invoiceId}/payments`, {
+      method: "POST",
       body: JSON.stringify(payload),
     }),
 };
