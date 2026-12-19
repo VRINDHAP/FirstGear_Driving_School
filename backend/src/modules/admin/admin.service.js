@@ -127,3 +127,109 @@ export async function getDashboardSummary(period = "month") {
     expiring_licences: allExpiringLicences.slice(0, 5),
   };
 }
+
+export async function listLearners({ search = "", kycStatus = "all" } = {}) {
+  let query = supabase
+    .from("learners")
+    .select(`
+      id, kyc_verified, needs_pickup, prefers_female_instructor,
+      has_existing_ll, id_proof_url, address_proof_url, photo_url,
+      digital_signature_url, enrollment_signed_at, created_at,
+      user:users!learners_user_id_fkey(id, full_name, email, phone, gender),
+      parent:users!learners_parent_user_id_fkey(id, full_name, phone),
+      enrollments(id, status, total_lessons, lessons_completed, lessons_remaining, course:courses(name, code)),
+      invoices(total_amount, amount_paid, balance_due)
+    `)
+    .order("created_at", { ascending: false });
+
+  if (kycStatus === "verified") query = query.eq("kyc_verified", true);
+  if (kycStatus === "pending") query = query.eq("kyc_verified", false);
+
+  const { data, error } = await query;
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  const term = search.trim().toLowerCase();
+
+  return (data || [])
+    .map((l) => {
+      const activeEnrollment =
+        (l.enrollments || []).find((e) => e.status === "ACTIVE") ||
+        (l.enrollments || [])[0] ||
+        null;
+      const totalPaid = (l.invoices || []).reduce((s, inv) => s + Number(inv.amount_paid || 0), 0);
+      const balanceDue = (l.invoices || []).reduce((s, inv) => s + Number(inv.balance_due || 0), 0);
+      const docsUploaded = [l.id_proof_url, l.address_proof_url, l.photo_url].filter(Boolean).length;
+
+      return {
+        id: l.id,
+        full_name: l.user?.full_name || "Unknown",
+        email: l.user?.email || "",
+        phone: l.user?.phone || "",
+        parent_name: l.parent?.full_name || null,
+        course_name: activeEnrollment?.course?.name || "Not enrolled",
+        lessons_completed: activeEnrollment?.lessons_completed ?? 0,
+        total_lessons: activeEnrollment?.total_lessons ?? 0,
+        enrollment_status: activeEnrollment?.status || null,
+        kyc_verified: l.kyc_verified,
+        docs_uploaded_count: docsUploaded,
+        has_signature: Boolean(l.digital_signature_url),
+        total_paid_inr: Number(totalPaid.toFixed(2)),
+        balance_due_inr: Number(balanceDue.toFixed(2)),
+        created_at: l.created_at,
+      };
+    })
+    .filter((l) => {
+      if (!term) return true;
+      return (
+        l.full_name.toLowerCase().includes(term) ||
+        l.phone.toLowerCase().includes(term) ||
+        l.email.toLowerCase().includes(term)
+      );
+    });
+}
+
+export async function getLearnerById(learnerId) {
+  const { data, error } = await supabase
+    .from("learners")
+    .select(`
+      id, user_id, date_of_birth, address, pickup_address,
+      needs_pickup, prefers_female_instructor, has_existing_ll,
+      id_proof_url, address_proof_url, photo_url, digital_signature_url,
+      enrollment_signed_at, kyc_verified, created_at,
+      user:users!learners_user_id_fkey(id, full_name, email, phone, gender),
+      parent:users!learners_parent_user_id_fkey(id, full_name, email, phone),
+      primary_vehicle:vehicles(id, code, model_name, registration_no),
+      enrollments(id, status, total_lessons, lessons_completed, lessons_remaining, extra_lessons_taken, start_date, course:courses(name, code)),
+      invoices(id, invoice_number, school_fee, cgst_amount, sgst_amount, govt_rto_fee, total_amount, amount_paid, balance_due, status, due_date, created_at),
+      licence_applications(id, stage, ll_number, ll_issue_date, dl_eligible_date, ll_expiry_date, dl_test_date, dl_number, attempt_count)
+    `)
+    .eq("id", learnerId)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!data) throw new AppError(404, "Learner not found", "NOT_FOUND");
+  return data;
+}
+
+export async function verifyLearnerKyc(learnerId, kycVerified) {
+  const { data, error } = await supabase
+    .from("learners")
+    .update({ kyc_verified: kycVerified, updated_at: new Date().toISOString() })
+    .eq("id", learnerId)
+    .select("id, user_id, kyc_verified, updated_at")
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!data) throw new AppError(404, "Learner not found", "NOT_FOUND");
+
+  await supabase.from("notifications").insert({
+    user_id: data.user_id,
+    title: kycVerified ? "KYC Verified" : "KYC Verification Updated",
+    message: kycVerified
+      ? "Your KYC documents have been verified by FirstGear Admin."
+      : "Your KYC status was reset to pending. Please check your uploaded documents.",
+    category: "GENERAL",
+  });
+
+  return data;
+}
