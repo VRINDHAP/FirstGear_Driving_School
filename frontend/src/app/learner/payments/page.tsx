@@ -62,22 +62,26 @@ export default function LearnerPaymentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
             Payments &amp; GST Invoices
           </h1>
-          <p className="text-sm text-slate-500">
-            View your fee breakdown with 18% GST and 0% GST govt RTO fees.
+          <p className="text-sm text-zinc-500">
+            Download standard GST tax invoice PDFs separating school fees (18% GST) from govt RTO fees (0% GST).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          Print / Save PDF
-        </button>
+        {invoices && invoices.length > 0 && (
+          <button
+            type="button"
+            disabled={downloadingId === invoices[0].id}
+            onClick={() => void handleDownloadPdf(invoices[0].id, invoices[0].invoice_number)}
+            className="fg-press inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+          >
+            <Download className="h-4 w-4" />
+            {downloadingId === invoices[0].id ? "Generating PDF..." : "Download Latest PDF"}
+          </button>
+        )}
       </div>
 
       {pdfError && (

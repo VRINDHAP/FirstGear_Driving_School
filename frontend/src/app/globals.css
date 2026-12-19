@@ -44,11 +44,12 @@
 @layer utilities {
   .fg-card {
     transition: border-color 100ms ease-out, box-shadow 100ms ease-out;
+    box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.04);
   }
 
   .fg-card:hover {
-    border-color: rgb(24 24 27 / 0.4);
-    box-shadow: 0 4px 16px -8px rgb(0 0 0 / 0.1);
+    border-color: rgb(24 24 27 / 0.45);
+    box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.14);
   }
 
   .fg-press {

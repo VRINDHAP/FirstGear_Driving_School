@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Calendar, dateFnsLocalizer, type View } from "react-big-calendar";
 import { format, parse, startOfWeek, getDay } from "date-fns";
 import { enIN } from "date-fns/locale";
@@ -12,7 +13,7 @@ const locales = { "en-IN": enIN };
 const localizer = dateFnsLocalizer({
   format,
   parse,
-  startOfWeek: () => startOfWeek(new Date(), { weekStartsOn: 1 }),
+  startOfWeek: (date: Date) => startOfWeek(date, { weekStartsOn: 1 }),
   getDay,
   locales,
 });
@@ -20,8 +21,10 @@ const localizer = dateFnsLocalizer({
 interface TimetableCalendarProps {
   events: CalendarLessonEvent[];
   defaultView?: View;
+  defaultDate?: Date;
   onSelectEvent?: (event: CalendarLessonEvent) => void;
   onSelectSlot?: (slotInfo: { start: Date; end: Date }) => void;
+  onRangeChange?: (range: Date[] | { start: Date; end: Date }, view?: View) => void;
   selectable?: boolean;
 }
 
@@ -53,24 +56,39 @@ function eventPropGetter(event: CalendarLessonEvent) {
   };
 }
 
+/**
+ * Fully controlled React Big Calendar wrapper.
+ * Explicit `view`/`onView` and `date`/`onNavigate` state ensures Today, Back, Next,
+ * Day, Week, Month, and Agenda buttons respond reliably in React 19 / Next.js 15.
+ */
 export function TimetableCalendar({
   events,
   defaultView = "week",
+  defaultDate,
   onSelectEvent,
   onSelectSlot,
+  onRangeChange,
   selectable = false,
 }: TimetableCalendarProps) {
+  const [view, setView] = useState<View>(defaultView);
+  const [date, setDate] = useState<Date>(() => defaultDate ?? new Date());
+
   return (
-    <div className="h-[640px] rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+    <div className="h-[660px] rounded-xl border border-zinc-300 bg-white p-4 shadow-sm">
       <Calendar<CalendarLessonEvent>
         localizer={localizer}
         events={events}
-        defaultView={defaultView}
+        date={date}
+        view={view}
+        onNavigate={(nextDate) => setDate(nextDate)}
+        onView={(nextView) => setView(nextView)}
+        onRangeChange={onRangeChange}
         views={["day", "week", "month", "agenda"]}
         step={15}
         timeslots={2}
         min={new Date(1970, 0, 1, 6, 0, 0)}
         max={new Date(1970, 0, 1, 20, 0, 0)}
+        popup
         selectable={selectable}
         onSelectEvent={onSelectEvent}
         onSelectSlot={onSelectSlot}

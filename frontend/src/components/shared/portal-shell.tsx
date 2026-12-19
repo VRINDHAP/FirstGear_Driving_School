@@ -142,7 +142,7 @@ export function PortalShell({
   const mobileBarItems = navItems.slice(0, 4);
 
   return (
-    <div className="min-h-screen bg-zinc-50 md:flex">
+    <div className="min-h-screen bg-zinc-100/80 md:flex">
       {/* Desktop Left Navigation Rail */}
       <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-zinc-200 md:bg-white">
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
@@ -160,20 +160,15 @@ export function PortalShell({
           </span>
         </div>
 
-        {/* Quick Jump Trigger inside Sidebar */}
+        {/* Minimal Quick Search inside Sidebar */}
         <div className="px-3 pt-3">
           <button
             type="button"
             onClick={() => setQuickOpen(true)}
-            className="fg-press flex w-full items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-500 hover:border-zinc-300 hover:text-zinc-900"
+            className="fg-press flex w-full items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-400 hover:border-zinc-300 hover:text-zinc-700"
           >
-            <span className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5" />
-              Quick jump…
-            </span>
-            <kbd className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
-              ⌘K
-            </kbd>
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Search…</span>
           </button>
         </div>
 
@@ -249,19 +244,6 @@ export function PortalShell({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setQuickOpen(true)}
-              aria-label="Open quick menu"
-              className="fg-press inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:border-zinc-300 hover:text-zinc-950"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Menu</span>
-              <kbd className="hidden rounded border border-zinc-200 bg-zinc-50 px-1 py-0.5 font-mono text-[10px] text-zinc-500 sm:inline">
-                ⌘K
-              </kbd>
-            </button>
-
             <button
               type="button"
               onClick={handleSignOut}
