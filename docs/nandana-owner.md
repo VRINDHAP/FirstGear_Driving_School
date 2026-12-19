@@ -13,8 +13,8 @@
 | :--- | :--- |
 | **Next.js Pages** | `frontend/src/app/admin/**` |
 | **Frontend Feature Code** | `frontend/src/features/admin/**` (`components/`, `hooks/`, `api.ts`, `types.ts`) |
-| **FastAPI Backend Module** | `backend/modules/admin/**` (`router.py`, `service.py`, `schemas.py`) |
-| **Do NOT Touch Without PR** | `learner/` (Sooraj), `instructor/` (Surya), `staff/` & `parent/` (Vrindha), `backend/shared/models.py`, `frontend/src/components/ui/`. |
+| **Express Backend Module** | `backend/src/modules/admin/**` (`admin.routes.js`, `admin.controller.js`, `admin.service.js`) |
+| **Do NOT Touch Without PR** | `learner/` (Sooraj), `instructor/` (Surya), `staff/` & `parent/` (Vrindha), `database/schema.sql`, `frontend/src/components/ui/`. |
 
 ---
 
@@ -34,9 +34,9 @@
 
 ---
 
-## 3. Backend API Endpoints (`backend/modules/admin/router.py`)
+## 3. Backend API Endpoints (`backend/src/modules/admin/admin.routes.js`)
 
-All routes require `Depends(require_roles(UserRole.ADMIN))`:
+All routes require ``authenticate, requireRoles('ADMIN')``:
 
 - `GET /api/v1/admin/dashboard?period=today|week|month`
 - `GET /api/v1/admin/enquiries` | `PATCH /enquiries/{id}`

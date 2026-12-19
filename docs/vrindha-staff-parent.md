@@ -13,10 +13,10 @@
 | Layer | Owned Paths (Vrindha Only) |
 | :--- | :--- |
 | **Staff / Tutor Desk Frontend** | `frontend/src/app/staff/**` & `frontend/src/features/staff/**` |
-| **Staff / Tutor Desk Backend** | `backend/modules/staff/**` (`router.py`, `service.py`, `schemas.py`) |
+| **Staff / Tutor Desk Backend** | `backend/src/modules/staff/**` (`staff.routes.js`, `staff.controller.js`, `staff.service.js`) |
 | **Parent Portal Frontend** | `frontend/src/app/parent/**` & `frontend/src/features/parent/**` |
-| **Parent Portal Backend** | `backend/modules/parent/**` (`router.py`, `service.py`, `schemas.py`) |
-| **Do NOT Touch Without PR** | `admin/` (Nandana), `learner/` (Sooraj), `instructor/` (Surya), `backend/shared/models.py`, `frontend/src/components/ui/`. |
+| **Parent Portal Backend** | `backend/src/modules/parent/**` (`parent.routes.js`, `parent.controller.js`, `parent.service.js`) |
+| **Do NOT Touch Without PR** | `admin/` (Nandana), `learner/` (Sooraj), `instructor/` (Surya), `database/schema.sql`, `frontend/src/components/ui/`. |
 
 ---
 
@@ -38,7 +38,7 @@ Handles front-office operations: enquiries, trial-to-admission onboarding, paren
 
 ## 3. Part B — Parent / Guardian Portal Pages (`/parent/*`)
 
-> **Strict Security Rule**: Every Parent endpoint MUST call `verify_parent_owns_learner(db, current_user, learner_id)` so a parent can ONLY ever view their own linked child(ren)!
+> **Strict Security Rule**: Every Parent endpoint MUST call ``verifyParentOwnsLearner(req.user.id, learnerId)`` so a parent can ONLY ever view their own linked child(ren)!
 
 | Route | Key Capabilities | FirstGear Business Rule |
 | :--- | :--- | :--- |
@@ -54,7 +54,7 @@ Handles front-office operations: enquiries, trial-to-admission onboarding, paren
 
 ## 4. Backend API Endpoints & TanStack Query Keys
 
-### Staff / Tutor Desk (`backend/modules/staff/router.py` — `STAFF` | `ADMIN`)
+### Staff / Tutor Desk (`backend/src/modules/staff/staff.routes.js` — `STAFF` | `ADMIN`)
 - `GET /api/v1/staff/dashboard`
 - `GET /api/v1/staff/enquiries` | `POST /enquiries` | `PATCH /enquiries/{id}`
 - `POST /api/v1/staff/admissions/convert/{enquiry_id}` — Convert enquiry → learner + optional parent link + enrollment + invoice
@@ -63,7 +63,7 @@ Handles front-office operations: enquiries, trial-to-admission onboarding, paren
 - `GET /api/v1/staff/licences` | `PATCH /licences/{id}/stage` (broadcasts `licence.updated`)
 - `POST /api/v1/staff/payments` (broadcasts `payment.recorded`)
 
-### Parent Portal (`backend/modules/parent/router.py` — `PARENT`)
+### Parent Portal (`backend/src/modules/parent/parent.routes.js` — `PARENT`)
 - `GET /api/v1/parent/children`
 - `GET /api/v1/parent/dashboard?learner_id={id}`
 - `GET /api/v1/parent/learners/{learner_id}/profile`

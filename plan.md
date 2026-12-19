@@ -19,7 +19,7 @@ FirstGear trains ~120 new learners/month using **12 dual-control cars**, **6 sco
 
 ### 1.2 Non-Negotiable System Rules
 1. **Trial-to-Enrollment Continuity**: Nervous beginners can book a trial lesson; converting to a full course reuses enquiry data without re-entry. KYC (ID proof, address proof, photo) is uploaded once to Supabase Storage, and the enrollment form is signed digitally on mobile.
-2. **Zero Double-Booking**: Two lessons (`SCHEDULED` or `IN_PROGRESS`) must **never** overlap for the same `instructor_id` OR the same `vehicle_id`. Enforced in FastAPI service logic AND PostgreSQL constraints.
+2. **Zero Double-Booking**: Two lessons (`SCHEDULED` or `IN_PROGRESS`) must **never** overlap for the same `instructor_id` OR the same `vehicle_id`. Enforced in Express service logic AND PostgreSQL constraints.
 3. **Shift & Preference Matching**: Operating hours `06:00–20:00`. Morning shift `06:00–13:00`, Evening shift `13:00–20:00`. Respect `needs_pickup` and `prefers_female_instructor`. Exclude instructors marked `ON_LEAVE` and vehicles in `MAINTENANCE` or `BREAKDOWN`.
 4. **Automatic Quota Countdown & 3-Hour Cancellation Rule**:
    - Every completed lesson decrements `lessons_remaining`.
@@ -44,7 +44,7 @@ FirstGear trains ~120 new learners/month using **12 dual-control cars**, **6 sco
 
 ---
 
-## 2. Repository Folder Structure (Next.js + FastAPI Monorepo)
+## 2. Repository Folder Structure (Next.js + Node.js/Express Monorepo)
 
 ```text
 FirstGear_Driving_School/
@@ -90,31 +90,31 @@ FirstGear_Driving_School/
 │       ├── lib/                    # api-client.ts, websocket.ts, supabase.ts, auth.ts, utils.ts
 │       └── types/shared.ts         # Shared DTOs & enums
 │
-├── backend/                        # FastAPI + SQLAlchemy + Alembic + WebSockets
+├── backend/                        # Node.js + Express.js (JavaScript ESM) + Supabase JS + WebSockets
 │   ├── plan.md                     # Backend engineering standards
-│   ├── main.py                     # App factory, CORS, routers, WebSocket mount
-│   ├── config.py                   # Pydantic Settings
-│   ├── database.py                 # SQLAlchemy engine & SessionLocal
-│   ├── requirements.txt
-│   ├── alembic.ini
-│   ├── alembic/                    # Database migrations
-│   ├── core/
-│   │   ├── security.py             # JWT tokens & bcrypt hashing
-│   │   ├── dependencies.py         # get_db, get_current_user
-│   │   ├── permissions.py          # require_roles(UserRole.ADMIN, ...)
-│   │   ├── storage.py              # Supabase Storage upload/signed URL service
-│   │   └── websocket.py            # Live ConnectionManager (bookings, breakdowns, progress)
-│   ├── shared/
-│   │   ├── models.py               # All SQLAlchemy ORM tables (single source of truth)
-│   │   ├── schemas.py              # Shared Pydantic schemas & enums
-│   │   └── utils.py                # GST math, 3h cancellation, 30d/6m licence helpers
-│   └── modules/
-│       ├── auth/                   # Shared login, register, /me
-│       ├── admin/                  # [NANDANA] router.py, service.py, schemas.py
-│       ├── learner/                # [SOORAJ]   router.py, service.py, schemas.py
-│       ├── instructor/             # [SURYA]    router.py, service.py, schemas.py
-│       ├── staff/                  # [VRINDHA]  router.py, service.py, schemas.py
-│       └── parent/                 # [VRINDHA]  router.py, service.py, schemas.py
+│   ├── package.json
+│   ├── .env.example
+│   └── src/
+│       ├── server.js               # HTTP server + Express + WebSocket (/ws)
+│       ├── app.js                  # CORS, JSON parser, router mounts, error handler
+│       ├── config/
+│       │   ├── env.js              # Environment config & business defaults
+│       │   └── supabase.js         # Supabase service-role client
+│       ├── middleware/
+│       │   ├── auth.js             # JWT bearer verification
+│       │   ├── permissions.js      # requireRoles('ADMIN', ...)
+│       │   └── errorHandler.js     # Standard error envelope
+│       ├── utils/
+│       │   ├── response.js         # sendSuccess / sendError / AppError
+│       │   ├── businessRules.js    # GST math, 3h cancel, 30d/6m licence helpers
+│       │   └── websocket.js        # Live ConnectionManager (ws)
+│       └── modules/
+│           ├── auth/               # Shared login, register, /me
+│           ├── admin/              # [NANDANA]  admin.routes.js, controller, service
+│           ├── learner/            # [SOORAJ]   learner.routes.js, controller, service
+│           ├── instructor/         # [SURYA]    instructor.routes.js, controller, service
+│           ├── staff/              # [VRINDHA]  staff.routes.js, controller, service
+│           └── parent/             # [VRINDHA]  parent.routes.js, controller, service
 │
 └── database/
     ├── schema.sql                  # Full PostgreSQL DDL (Supabase-compatible)
@@ -197,7 +197,7 @@ All 4 portals connect through `frontend/src/lib/websocket.ts` and invalidate mat
 
 ## 6. Database Schema Summary (Supabase PostgreSQL)
 
-All tables live in `database/schema.sql` and `backend/shared/models.py`:
+All tables live in `database/schema.sql` and `database/schema.sql`:
 1. `users` — Auth credentials, role (`ADMIN`, `STAFF`, `LEARNER`, `PARENT`), phone, gender, `is_active`
 2. `instructors` — Staff profile (`staff_type`: `INSTRUCTOR`/`OFFICE`), shift (`MORNING`/`EVENING`), `hourly_rate`, `vehicle_types`, `is_on_leave`
 3. `courses` — The 4 courses + pricing, lesson count, duration, simulator sessions
@@ -241,7 +241,7 @@ main (protected — deployable production only)
    - `feat(parent): display child attendance and licence countdown` *(Vrindha)*
 5. **Strict File Ownership (Zero Merge Conflicts)**:
    - Edit ONLY your assigned portal (`frontend/src/app/<role>/`, `frontend/src/features/<role>/`) and backend module (`backend/modules/<role>/`).
-   - If you need a change in shared files (`backend/shared/models.py`, `backend/core/`, `frontend/src/components/ui/`, `frontend/src/lib/`), announce it in team chat and open a small, dedicated `chore(shared): ...` PR first!
+   - If you need a change in shared files (`database/schema.sql`, `backend/core/`, `frontend/src/components/ui/`, `frontend/src/lib/`), announce it in team chat and open a small, dedicated `chore(shared): ...` PR first!
 
 ---
 
@@ -285,5 +285,5 @@ main (protected — deployable production only)
 - **TypeScript**: `strict: true`, no `any`. Use shared interfaces from `frontend/src/types/shared.ts`.
 - **Styling**: Tailwind CSS + shadcn/ui components only (no raw CSS files except `globals.css` and React Big Calendar theme overrides).
 - **Data Fetching**: All API reads/mutations MUST go through TanStack Query (`useQuery` / `useMutation`) inside `frontend/src/features/<role>/hooks/`.
-- **Python**: Type hints everywhere, Pydantic v2 schemas, SQLAlchemy 2.0 `select()` syntax, thin routers + logic in `service.py`.
+- **Backend (JavaScript ESM)**: Express 4, Zod request validation, `@supabase/supabase-js` queries, thin `<role>.routes.js` / `<role>.controller.js`, and business logic in `<role>.service.js`.
 - **Currency & Timezone**: All monetary amounts stored as `NUMERIC(10, 2)` in **INR (₹)**. All timestamps stored as `TIMESTAMPTZ` in UTC and rendered in `Asia/Kolkata (IST)`.

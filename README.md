@@ -4,8 +4,8 @@ Unified management system for FirstGear Driving School (Pune) with role-based po
 
 ## Tech Stack
 - **Frontend:** Next.js, React, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, React Big Calendar
-- **Backend:** FastAPI, SQLAlchemy, Alembic, WebSockets, JWT + RBAC
-- **Database & Storage:** Supabase PostgreSQL & Supabase Storage
+- **Backend:** Node.js, Express.js (JavaScript ESM), WebSockets (`ws`), JWT + RBAC
+- **Database & Storage:** Supabase PostgreSQL (`@supabase/supabase-js`) & Supabase Storage
 
 ## Team
 | Member | Area | Guide |
@@ -20,7 +20,7 @@ See [`plan.md`](plan.md) for architecture, UI standards, API contracts, and Git 
 ## Quick Start
 ```bash
 # Backend
-cd backend && cp .env.example .env && pip install -r requirements.txt && uvicorn main:app --reload
+cd backend && cp .env.example .env && npm install && npm run dev
 
 # Frontend
 cd frontend && cp .env.example .env.local && npm install && npm run dev

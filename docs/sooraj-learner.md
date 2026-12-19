@@ -13,8 +13,8 @@
 | :--- | :--- |
 | **Next.js Pages** | `frontend/src/app/learner/**` |
 | **Frontend Feature Code** | `frontend/src/features/learner/**` (`components/`, `hooks/`, `api.ts`, `types.ts`) |
-| **FastAPI Backend Module** | `backend/modules/learner/**` (`router.py`, `service.py`, `schemas.py`) |
-| **Do NOT Touch Without PR** | `admin/` (Nandana), `instructor/` (Surya), `staff/` & `parent/` (Vrindha), `backend/shared/models.py`, `frontend/src/components/ui/`. |
+| **Express Backend Module** | `backend/src/modules/learner/**` (`learner.routes.js`, `learner.controller.js`, `learner.service.js`) |
+| **Do NOT Touch Without PR** | `admin/` (Nandana), `instructor/` (Surya), `staff/` & `parent/` (Vrindha), `database/schema.sql`, `frontend/src/components/ui/`. |
 
 ---
 
@@ -33,9 +33,9 @@
 
 ---
 
-## 3. Backend API Endpoints (`backend/modules/learner/router.py`)
+## 3. Backend API Endpoints (`backend/src/modules/learner/learner.routes.js`)
 
-All routes require `Depends(require_roles(UserRole.LEARNER))` and strictly scope queries to `current_user.id`:
+All routes require ``authenticate, requireRoles('LEARNER')`` and strictly scope queries to `current_user.id`:
 
 - `GET /api/v1/learner/dashboard`
 - `GET /api/v1/learner/profile` | `PATCH /profile`

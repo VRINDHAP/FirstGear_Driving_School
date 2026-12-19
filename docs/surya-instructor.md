@@ -13,8 +13,8 @@
 | :--- | :--- |
 | **Next.js Pages** | `frontend/src/app/instructor/**` |
 | **Frontend Feature Code** | `frontend/src/features/instructor/**` (`components/`, `hooks/`, `api.ts`, `types.ts`) |
-| **FastAPI Backend Module** | `backend/modules/instructor/**` (`router.py`, `service.py`, `schemas.py`) |
-| **Do NOT Touch Without PR** | `admin/` (Nandana), `learner/` (Sooraj), `staff/` & `parent/` (Vrindha), `backend/shared/models.py`, `frontend/src/components/ui/`. |
+| **Express Backend Module** | `backend/src/modules/instructor/**` (`instructor.routes.js`, `instructor.controller.js`, `instructor.service.js`) |
+| **Do NOT Touch Without PR** | `admin/` (Nandana), `learner/` (Sooraj), `staff/` & `parent/` (Vrindha), `database/schema.sql`, `frontend/src/components/ui/`. |
 
 ---
 
@@ -33,9 +33,9 @@
 
 ---
 
-## 3. Backend API Endpoints (`backend/modules/instructor/router.py`)
+## 3. Backend API Endpoints (`backend/src/modules/instructor/instructor.routes.js`)
 
-All routes require `Depends(require_roles(UserRole.INSTRUCTOR, UserRole.ADMIN))`:
+All routes require ``authenticate, requireRoles('INSTRUCTOR', 'ADMIN')``:
 
 - `GET /api/v1/instructor/dashboard` — Today's lessons, monthly completed count & hours, leave status
 - `PATCH /api/v1/instructor/availability` — Toggle `is_on_leave` + leave note (alerts Admin if lessons overlap)
