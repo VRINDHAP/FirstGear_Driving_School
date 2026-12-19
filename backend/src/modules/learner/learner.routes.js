@@ -13,6 +13,7 @@ import {
   postLicenceReview,
   profile,
   progress,
+  quotationPdf,
   quizAttempts,
   quizQuestions,
   rescheduleLesson,
@@ -27,6 +28,7 @@ export const learnerRoutes = Router();
 
 learnerRoutes.use(authenticate, requireRoles("LEARNER"));
 learnerRoutes.get("/dashboard", dashboard);
+learnerRoutes.get("/quotation/pdf", quotationPdf);
 learnerRoutes.get("/profile", profile);
 learnerRoutes.patch("/profile", updateProfile);
 learnerRoutes.post("/profile/documents", uploadDocuments);

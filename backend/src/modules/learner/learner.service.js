@@ -2,6 +2,7 @@
 import { env } from "../../config/env.js";
 import { supabase } from "../../config/supabase.js";
 import { isLateCancellation } from "../../utils/businessRules.js";
+import { buildQuotationPdfBuffer } from "../../utils/quotationPdf.js";
 import { AppError } from "../../utils/response.js";
 import { wsManager } from "../../utils/websocket.js";
 
@@ -37,28 +38,247 @@ export async function getDashboardSummary(user) {
   if (error) throw new AppError(500, error.message, "DB_ERROR");
   if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
 
-  const [enrollmentRes, invoicesRes, licenceRes] = await Promise.all([
+  const [enrollmentsRes, invoicesRes, licenceRes, coursesRes] = await Promise.all([
     supabase
       .from("enrollments")
-      .select("total_lessons, lessons_completed, lessons_remaining")
+      .select(`
+        id, status, total_lessons, lessons_completed, lessons_remaining, extra_lessons_taken, start_date,
+        course:courses (
+          id, code, name, vehicle_kind, school_fee, govt_rto_fee,
+          total_lessons, lesson_duration_mins, includes_pickup, includes_theory,
+          simulator_sessions, includes_licence_support, description
+        )
+      `)
       .eq("learner_id", learner.id)
       .eq("status", "ACTIVE")
-      .maybeSingle(),
-    supabase.from("invoices").select("balance_due").eq("learner_id", learner.id),
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("invoices")
+      .select("id, invoice_number, school_fee, cgst_amount, sgst_amount, govt_rto_fee, total_amount, amount_paid, balance_due, status, due_date")
+      .eq("learner_id", learner.id)
+      .order("created_at", { ascending: false }),
     supabase.from("licence_applications").select("stage").eq("learner_id", learner.id).limit(1).maybeSingle(),
+    supabase
+      .from("courses")
+      .select("id, code, name, vehicle_kind, school_fee, govt_rto_fee, total_lessons, lesson_duration_mins, includes_pickup, includes_theory, simulator_sessions, includes_licence_support, description")
+      .eq("is_active", true)
+      .order("school_fee", { ascending: true }),
   ]);
 
-  const balanceDue = (invoicesRes.data || []).reduce((s, r) => s + Number(r.balance_due || 0), 0);
+  const activeEnrollments = enrollmentsRes.data || [];
+  const invoices = invoicesRes.data || [];
+  const gstRate = Number(env.gstRatePercent || 18);
+  const halfGst = gstRate / 2;
+
+  const enrolledCourses = activeEnrollments.map((enr) => ({
+    enrollment_id: enr.id,
+    status: enr.status,
+    total_lessons: enr.total_lessons,
+    lessons_completed: enr.lessons_completed,
+    lessons_remaining: enr.lessons_remaining,
+    extra_lessons_taken: enr.extra_lessons_taken || 0,
+    start_date: enr.start_date,
+    course: enr.course
+      ? {
+          ...enr.course,
+          school_fee: Number(enr.course.school_fee || 0),
+          govt_rto_fee: Number(enr.course.govt_rto_fee || 0),
+        }
+      : null,
+  }));
+
+  const allowedVehicleKinds = Array.from(
+    new Set(
+      enrolledCourses
+        .map((e) => e.course?.vehicle_kind)
+        .filter((k) => k === "CAR" || k === "SCOOTER")
+    )
+  );
+
+  // Aggregate totals across active enrollments (legacy single-course fields remain populated)
+  const totalLessons = enrolledCourses.reduce((s, e) => s + Number(e.total_lessons || 0), 0);
+  const lessonsCompleted = enrolledCourses.reduce((s, e) => s + Number(e.lessons_completed || 0), 0);
+  const lessonsRemaining = enrolledCourses.reduce((s, e) => s + Number(e.lessons_remaining || 0), 0);
+
+  // Payment summary: use actual invoices if present, else estimate from enrolled courses
+  let schoolFee = 0;
+  let cgstAmount = 0;
+  let sgstAmount = 0;
+  let govtRtoFee = 0;
+  let totalAmount = 0;
+  let amountPaid = 0;
+  let balanceDue = 0;
+  let hasInvoice = false;
+
+  if (invoices.length > 0) {
+    hasInvoice = true;
+    for (const inv of invoices) {
+      schoolFee += Number(inv.school_fee || 0);
+      cgstAmount += Number(inv.cgst_amount || 0);
+      sgstAmount += Number(inv.sgst_amount || 0);
+      govtRtoFee += Number(inv.govt_rto_fee || 0);
+      totalAmount += Number(inv.total_amount || 0);
+      amountPaid += Number(inv.amount_paid || 0);
+      balanceDue += Number(inv.balance_due || 0);
+    }
+  } else if (enrolledCourses.length > 0) {
+    for (const enr of enrolledCourses) {
+      if (!enr.course) continue;
+      const sf = Number(enr.course.school_fee || 0);
+      const rf = Number(enr.course.govt_rto_fee || 0);
+      const cg = Number(((sf * halfGst) / 100).toFixed(2));
+      const sg = Number(((sf * halfGst) / 100).toFixed(2));
+      schoolFee += sf;
+      cgstAmount += cg;
+      sgstAmount += sg;
+      govtRtoFee += rf;
+      totalAmount += sf + cg + sg + rf;
+    }
+    balanceDue = totalAmount;
+  }
+
+  schoolFee = Number(schoolFee.toFixed(2));
+  cgstAmount = Number(cgstAmount.toFixed(2));
+  sgstAmount = Number(sgstAmount.toFixed(2));
+  govtRtoFee = Number(govtRtoFee.toFixed(2));
+  totalAmount = Number(totalAmount.toFixed(2));
+  amountPaid = Number(amountPaid.toFixed(2));
+  balanceDue = Math.max(0, Number(balanceDue.toFixed(2)));
+
+  const paidPercent =
+    totalAmount > 0 ? Math.min(100, Math.round((amountPaid / totalAmount) * 100)) : 0;
+
+  let paymentStatus = "NO_COURSE";
+  let lessonAccessStatus = "NO_COURSE";
+  if (totalAmount > 0) {
+    if (balanceDue <= 0.01) {
+      paymentStatus = "PAID";
+      lessonAccessStatus = "FULL_ACCESS";
+    } else if (amountPaid > 0) {
+      paymentStatus = "PARTIAL";
+      lessonAccessStatus = "ACTIVE_PARTIAL";
+    } else {
+      paymentStatus = "UNPAID";
+      lessonAccessStatus = "PAYMENT_REQUIRED";
+    }
+  }
+
+  const minPartialAmount =
+    balanceDue > 0 ? Number(Math.min(balanceDue, totalAmount * 0.5).toFixed(2)) : 0;
 
   return {
-    total_lessons: enrollmentRes.data?.total_lessons || 0,
-    lessons_completed: enrollmentRes.data?.lessons_completed || 0,
-    lessons_remaining: enrollmentRes.data?.lessons_remaining || 0,
+    total_lessons: totalLessons,
+    lessons_completed: lessonsCompleted,
+    lessons_remaining: lessonsRemaining,
     kyc_verified: Boolean(learner.kyc_verified),
-    balance_due_inr: Number(balanceDue.toFixed(2)),
+    balance_due_inr: balanceDue,
     licence_stage: licenceRes.data?.stage || null,
     address: learner.address,
     pickup_address: learner.pickup_address,
+    enrolled_courses: enrolledCourses,
+    allowed_vehicle_kinds: allowedVehicleKinds,
+    has_multiple_courses: enrolledCourses.length > 1,
+    available_courses: (coursesRes.data || []).map((c) => ({
+      ...c,
+      school_fee: Number(c.school_fee || 0),
+      govt_rto_fee: Number(c.govt_rto_fee || 0),
+    })),
+    payment_summary: {
+      has_invoice: hasInvoice,
+      latest_invoice_id: invoices[0]?.id || null,
+      latest_invoice_number: invoices[0]?.invoice_number || null,
+      due_date: invoices[0]?.due_date || null,
+      school_fee: schoolFee,
+      cgst_amount: cgstAmount,
+      sgst_amount: sgstAmount,
+      govt_rto_fee: govtRtoFee,
+      gst_rate_percent: gstRate,
+      total_amount: totalAmount,
+      amount_paid: amountPaid,
+      balance_due: balanceDue,
+      paid_percent: paidPercent,
+      min_partial_amount: minPartialAmount,
+      payment_status: paymentStatus,
+      lesson_access_status: lessonAccessStatus,
+    },
+  };
+}
+
+/**
+ * Generates an A4 Course Fee Quotation PDF for either:
+ *  - a specific course (`courseId` query param), OR
+ *  - all of the learner's currently enrolled active courses (combined quote).
+ */
+export async function getLearnerQuotationPdf(user, courseId = null) {
+  const { data: learner, error } = await supabase
+    .from("learners")
+    .select("id, address, pickup_address")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  let courses = [];
+  let amountPaid = 0;
+
+  if (courseId) {
+    const { data: course, error: cErr } = await supabase
+      .from("courses")
+      .select(
+        "id, code, name, vehicle_kind, school_fee, govt_rto_fee, total_lessons, lesson_duration_mins, includes_pickup, includes_theory, simulator_sessions, includes_licence_support"
+      )
+      .eq("id", courseId)
+      .maybeSingle();
+
+    if (cErr) throw new AppError(500, cErr.message, "DB_ERROR");
+    if (!course) throw new AppError(404, "Course not found.", "NOT_FOUND");
+    courses = [course];
+  } else {
+    const [enrollRes, invRes] = await Promise.all([
+      supabase
+        .from("enrollments")
+        .select(`
+          course:courses (
+            id, code, name, vehicle_kind, school_fee, govt_rto_fee,
+            total_lessons, lesson_duration_mins, includes_pickup, includes_theory,
+            simulator_sessions, includes_licence_support
+          )
+        `)
+        .eq("learner_id", learner.id)
+        .eq("status", "ACTIVE"),
+      supabase.from("invoices").select("amount_paid").eq("learner_id", learner.id),
+    ]);
+
+    if (enrollRes.error) throw new AppError(500, enrollRes.error.message, "DB_ERROR");
+    courses = (enrollRes.data || []).map((r) => r.course).filter(Boolean);
+    amountPaid = (invRes.data || []).reduce((s, r) => s + Number(r.amount_paid || 0), 0);
+
+    if (courses.length === 0) {
+      throw new AppError(
+        400,
+        "No active course selected yet. Choose a course to download its quotation.",
+        "NO_COURSE"
+      );
+    }
+  }
+
+  const now = new Date();
+  const suffix = String(learner.id).replace(/-/g, "").slice(0, 6).toUpperCase();
+  const quoteNo = `QTN-${now.getUTCFullYear()}-${suffix}`;
+
+  const buffer = await buildQuotationPdfBuffer({
+    learnerUser: user,
+    address: learner.address || learner.pickup_address || "Pune, Maharashtra",
+    courses,
+    gstRatePct: Number(env.gstRatePercent || 18),
+    amountPaid,
+    quotationNo: quoteNo,
+  });
+
+  return {
+    buffer,
+    filename: `firstgear-quotation-${quoteNo}.pdf`,
   };
 }
 

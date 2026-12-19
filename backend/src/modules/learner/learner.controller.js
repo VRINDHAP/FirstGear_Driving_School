@@ -11,6 +11,7 @@ import {
   getLearnerPayments,
   getLearnerProfile,
   getLearnerProgress,
+  getLearnerQuotationPdf,
   getQuizAttempts,
   getQuizQuestions,
   rescheduleLearnerLesson,
@@ -25,6 +26,21 @@ export async function dashboard(req, res, next) {
   try {
     const data = await getDashboardSummary(req.user);
     return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function quotationPdf(req, res, next) {
+  try {
+    const courseId = typeof req.query.course_id === "string" && req.query.course_id.trim()
+      ? req.query.course_id.trim()
+      : null;
+    const { buffer, filename } = await getLearnerQuotationPdf(req.user, courseId);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", buffer.length);
+    return res.status(200).send(buffer);
   } catch (err) {
     return next(err);
   }

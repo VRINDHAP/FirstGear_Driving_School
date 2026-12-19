@@ -107,15 +107,50 @@ async function loadSchedulerContext(dateStr, user) {
   if (vehRes.error) throw new AppError(500, vehRes.error.message, "DB_ERROR");
   if (lessonsRes.error) throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
 
-  let enrollment = null;
+  let enrollments = [];
+  let paymentSummary = null;
   if (learnerRes.data) {
-    const { data: activeEnroll } = await supabase
-      .from("enrollments")
-      .select("id, lessons_remaining, total_lessons, status")
-      .eq("learner_id", learnerRes.data.id)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    enrollment = activeEnroll || null;
+    const [enrollRes, invRes] = await Promise.all([
+      supabase
+        .from("enrollments")
+        .select(`
+          id, lessons_remaining, lessons_completed, total_lessons, status,
+          course:courses ( id, code, name, vehicle_kind, lesson_duration_mins )
+        `)
+        .eq("learner_id", learnerRes.data.id)
+        .eq("status", "ACTIVE")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("invoices")
+        .select("total_amount, amount_paid, balance_due, status")
+        .eq("learner_id", learnerRes.data.id),
+    ]);
+    enrollments = enrollRes.data || [];
+
+    const invs = invRes.data || [];
+    const totalAmount = invs.reduce((s, r) => s + Number(r.total_amount || 0), 0);
+    const amountPaid = invs.reduce((s, r) => s + Number(r.amount_paid || 0), 0);
+    const balanceDue = Math.max(0, invs.reduce((s, r) => s + Number(r.balance_due || 0), 0));
+
+    let paymentStatus = enrollments.length > 0 ? "UNPAID" : "NO_COURSE";
+    let lessonAccessStatus = enrollments.length > 0 ? "PAYMENT_REQUIRED" : "NO_COURSE";
+    if (invs.length > 0) {
+      if (balanceDue <= 0.01) {
+        paymentStatus = "PAID";
+        lessonAccessStatus = "FULL_ACCESS";
+      } else if (amountPaid > 0) {
+        paymentStatus = "PARTIAL";
+        lessonAccessStatus = "ACTIVE_PARTIAL";
+      }
+    }
+    paymentSummary = {
+      has_invoice: invs.length > 0,
+      total_amount: Number(totalAmount.toFixed(2)),
+      amount_paid: Number(amountPaid.toFixed(2)),
+      balance_due: Number(balanceDue.toFixed(2)),
+      payment_status: paymentStatus,
+      lesson_access_status: lessonAccessStatus,
+    };
   }
 
   return {
@@ -123,8 +158,35 @@ async function loadSchedulerContext(dateStr, user) {
     vehicles: vehRes.data || [],
     existingLessons: lessonsRes.data || [],
     learner: learnerRes.data,
-    enrollment,
+    enrollments,
+    enrollment: enrollments[0] || null,
+    paymentSummary,
   };
+}
+
+function buildAllowedPresets(enrollments) {
+  if (!enrollments || enrollments.length === 0) return [];
+  const seen = new Set();
+  const presets = [];
+  for (const enr of enrollments) {
+    const c = enr.course;
+    if (!c) continue;
+    const duration = Number(c.lesson_duration_mins || (c.vehicle_kind === "SCOOTER" ? 30 : 45));
+    const key = `${c.code}-${c.vehicle_kind}-${duration}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    presets.push({
+      id: key.toLowerCase(),
+      label: `${c.vehicle_kind === "SCOOTER" ? "Two-Wheeler" : c.code === "REFRESHER" ? "Refresher" : "Car"} · ${duration} min`,
+      course_name: c.name,
+      course_code: c.code,
+      kind: c.vehicle_kind,
+      duration,
+      enrollment_id: enr.id,
+      lessons_remaining: Number(enr.lessons_remaining || 0),
+    });
+  }
+  return presets;
 }
 
 /**
@@ -143,11 +205,29 @@ schedulingRoutes.get("/slots", async (req, res, next) => {
       );
     }
 
-    const { date, vehicle_kind, female_only, instructor_id } = parsed.data;
+    const { date, female_only, instructor_id } = parsed.data;
     validateBookingDate(date);
 
-    const duration_mins = parsed.data.duration_mins || (vehicle_kind === "SCOOTER" ? 30 : 45);
     const ctx = await loadSchedulerContext(date, req.user);
+    const allowedPresets = buildAllowedPresets(ctx.enrollments);
+    const allowedVehicleKinds = Array.from(new Set(allowedPresets.map((p) => p.kind)));
+
+    // If learner has active enrollment(s), scope vehicle kind & duration strictly to their enrolled course(s).
+    let effectiveVehicleKind = parsed.data.vehicle_kind;
+    let effectiveDuration = parsed.data.duration_mins;
+    if (allowedPresets.length > 0 && !allowedVehicleKinds.includes(effectiveVehicleKind)) {
+      effectiveVehicleKind = allowedPresets[0].kind;
+      effectiveDuration = allowedPresets[0].duration;
+    } else if (!effectiveDuration) {
+      const matchingPreset = allowedPresets.find((p) => p.kind === effectiveVehicleKind);
+      effectiveDuration = matchingPreset?.duration || (effectiveVehicleKind === "SCOOTER" ? 30 : 45);
+    }
+
+    const duration_mins = effectiveDuration;
+    const vehicle_kind = effectiveVehicleKind;
+
+    const matchingEnrollment =
+      ctx.enrollments.find((e) => e.course?.vehicle_kind === vehicle_kind) || ctx.enrollment;
 
     const femaleOnlyBool =
       female_only !== undefined
@@ -196,9 +276,23 @@ schedulingRoutes.get("/slots", async (req, res, next) => {
         ? {
             pickup_address: ctx.learner.pickup_address || "",
             prefers_female_instructor: Boolean(ctx.learner.prefers_female_instructor),
-            lessons_remaining: ctx.enrollment?.lessons_remaining ?? 0,
-            has_active_enrollment: Boolean(ctx.enrollment),
+            lessons_remaining: matchingEnrollment?.lessons_remaining ?? 0,
+            has_active_enrollment: Boolean(matchingEnrollment),
             extra_lesson_fee_inr: env.extraLessonFeeInr,
+            allowed_vehicle_kinds: allowedVehicleKinds,
+            allowed_presets: allowedPresets,
+            enrolled_courses: ctx.enrollments.map((e) => ({
+              enrollment_id: e.id,
+              course_id: e.course?.id || null,
+              course_code: e.course?.code || null,
+              course_name: e.course?.name || "Course",
+              vehicle_kind: e.course?.vehicle_kind || "CAR",
+              duration_mins: Number(e.course?.lesson_duration_mins || 45),
+              lessons_remaining: Number(e.lessons_remaining || 0),
+              lessons_completed: Number(e.lessons_completed || 0),
+              total_lessons: Number(e.total_lessons || 0),
+            })),
+            payment_summary: ctx.paymentSummary,
           }
         : null,
     });
@@ -234,6 +328,20 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
     if (!ctx.learner) {
       throw new AppError(404, "Learner profile not found.", "NOT_FOUND");
     }
+
+    // 0. Enforce course scope when learner has active enrollment(s)
+    const allowedPresets = buildAllowedPresets(ctx.enrollments);
+    const allowedVehicleKinds = Array.from(new Set(allowedPresets.map((p) => p.kind)));
+    if (allowedVehicleKinds.length > 0 && !allowedVehicleKinds.includes(payload.vehicle_kind)) {
+      throw new AppError(
+        403,
+        `Your enrolled course only covers ${allowedVehicleKinds.map((k) => (k === "SCOOTER" ? "two-wheeler" : "car")).join(" and ")} lessons.`,
+        "COURSE_MISMATCH"
+      );
+    }
+
+    const matchingEnrollment =
+      ctx.enrollments.find((e) => e.course?.vehicle_kind === payload.vehicle_kind) || ctx.enrollment;
 
     // 1. Validate pickup address if home pickup requested
     const resolvedPickupAddress = payload.pickup_required
@@ -409,12 +517,12 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
         freeVehs.find((v) => v.id === ctx.learner.primary_vehicle_id) || freeVehs[0];
     }
 
-    const isExtra = !ctx.enrollment || (ctx.enrollment.lessons_remaining || 0) <= 0;
+    const isExtra = !matchingEnrollment || (matchingEnrollment.lessons_remaining || 0) <= 0;
 
     const { data: inserted, error: insertErr } = await supabase
       .from("lessons")
       .insert({
-        enrollment_id: ctx.enrollment?.id || null,
+        enrollment_id: matchingEnrollment?.id || null,
         learner_id: ctx.learner.id,
         instructor_id: chosenInstructor.id,
         vehicle_id: chosenVehicle.id,

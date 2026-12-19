@@ -7,12 +7,14 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  FileDown,
   MapPin,
   User,
   UserCheck,
   Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { downloadQuotationPdf } from "@/lib/download-pdf";
 import { cn } from "@/lib/utils";
 
 type VehicleKind = "CAR" | "SCOOTER";
@@ -74,6 +76,17 @@ interface SlotItem {
   free_vehicles: FreeVehicle[];
 }
 
+interface AllowedPreset {
+  id: string;
+  label: string;
+  course_name: string;
+  course_code: string;
+  kind: VehicleKind;
+  duration: number;
+  enrollment_id: string;
+  lessons_remaining: number;
+}
+
 interface SlotsResponse {
   date: string;
   vehicle_kind: VehicleKind;
@@ -88,6 +101,27 @@ interface SlotsResponse {
     lessons_remaining: number;
     has_active_enrollment: boolean;
     extra_lesson_fee_inr: number;
+    allowed_vehicle_kinds: VehicleKind[];
+    allowed_presets: AllowedPreset[];
+    enrolled_courses: {
+      enrollment_id: string;
+      course_id: string | null;
+      course_code: string | null;
+      course_name: string;
+      vehicle_kind: VehicleKind;
+      duration_mins: number;
+      lessons_remaining: number;
+      lessons_completed: number;
+      total_lessons: number;
+    }[];
+    payment_summary: {
+      has_invoice: boolean;
+      total_amount: number;
+      amount_paid: number;
+      balance_due: number;
+      payment_status: "PAID" | "PARTIAL" | "UNPAID" | "NO_COURSE";
+      lesson_access_status: "FULL_ACCESS" | "ACTIVE_PARTIAL" | "PAYMENT_REQUIRED" | "NO_COURSE";
+    } | null;
   } | null;
 }
 
@@ -141,7 +175,7 @@ export function SlotCalendar() {
   const maxDate = useMemo(() => toIstDateStr(30), []);
 
   const [date, setDate] = useState(weekDays[0]);
-  const [presetId, setPresetId] = useState("car-45");
+  const [presetId, setPresetId] = useState<string>("");
   const [femaleOnly, setFemaleOnly] = useState<boolean | null>(null); // null = use saved profile preference once loaded
   const [selectedInstructorFilter, setSelectedInstructorFilter] = useState<string>("");
 
@@ -151,6 +185,7 @@ export function SlotCalendar() {
   const [pickupRequired, setPickupRequired] = useState(false);
   const [pickupAddress, setPickupAddress] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [quoteBusy, setQuoteBusy] = useState(false);
   const [bookedInfo, setBookedInfo] = useState<{
     label: string;
     instructor: string;
@@ -158,24 +193,27 @@ export function SlotCalendar() {
     isExtra: boolean;
   } | null>(null);
 
-  const preset = PRESETS.find((p) => p.id === presetId) ?? PRESETS[0];
+  // Use enrolled course presets once known; otherwise fall back to full list temporarily.
+  const activePresetHint = PRESETS.find((p) => p.id === presetId) ?? null;
 
   const slotsQuery = useQuery({
     queryKey: [
       "scheduling",
       "slots",
       date,
-      preset.kind,
-      preset.duration,
+      activePresetHint?.kind ?? "auto",
+      activePresetHint?.duration ?? 0,
       femaleOnly === null ? "auto" : femaleOnly,
       selectedInstructorFilter,
     ],
     queryFn: async () => {
       const qs = new URLSearchParams({
         date,
-        vehicle_kind: preset.kind,
-        duration_mins: String(preset.duration),
+        vehicle_kind: activePresetHint?.kind ?? "CAR",
       });
+      if (activePresetHint?.duration) {
+        qs.set("duration_mins", String(activePresetHint.duration));
+      }
       if (femaleOnly !== null) qs.set("female_only", String(femaleOnly));
       if (selectedInstructorFilter) qs.set("instructor_id", selectedInstructorFilter);
       const res = await apiRequest<SlotsResponse>(`/scheduling/slots?${qs.toString()}`);
@@ -191,6 +229,42 @@ export function SlotCalendar() {
   const instructors = slotsQuery.data?.instructors ?? [];
   const slots = slotsQuery.data?.slots ?? [];
   const learnerCtx = slotsQuery.data?.learner_context ?? null;
+
+  // Only show presets matching the learner's enrolled course(s).
+  const availablePresets = useMemo(() => {
+    const enrolledPresets = learnerCtx?.allowed_presets ?? [];
+    if (enrolledPresets.length > 0) return enrolledPresets;
+    return PRESETS.map((p) => ({
+      ...p,
+      course_name: p.label,
+      course_code: p.id,
+      enrollment_id: "",
+      lessons_remaining: 0,
+    }));
+  }, [learnerCtx?.allowed_presets]);
+
+  const preset =
+    availablePresets.find((p) => p.id === presetId) ?? availablePresets[0];
+
+  // Align selected presetId once enrolled courses load from backend.
+  useEffect(() => {
+    if (availablePresets.length === 0) return;
+    if (!availablePresets.some((p) => p.id === presetId)) {
+      setPresetId(availablePresets[0].id);
+    }
+  }, [availablePresets, presetId]);
+
+  const handleDownloadQuote = async () => {
+    setLocalError(null);
+    setQuoteBusy(true);
+    try {
+      await downloadQuotationPdf();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "Could not download quotation.");
+    } finally {
+      setQuoteBusy(false);
+    }
+  };
 
   // Pre-fill saved pickup address once loaded (if user hasn't typed one yet).
   useEffect(() => {
@@ -335,31 +409,84 @@ export function SlotCalendar() {
         </div>
       )}
 
-      {/* Step 1: Lesson Type & Date Selector */}
+      {/* Compact Black Course Fee & Payment Access Strip */}
+      {learnerCtx && learnerCtx.enrolled_courses.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-zinc-950 bg-zinc-950 p-4 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-0.5">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+              Your Enrolled Course{learnerCtx.enrolled_courses.length > 1 ? "s" : ""}
+            </p>
+            <p className="text-sm font-bold text-white">
+              {learnerCtx.enrolled_courses.map((c) => c.course_name).join("  ·  ")}
+            </p>
+            {learnerCtx.payment_summary && learnerCtx.payment_summary.total_amount > 0 && (
+              <p className="text-xs text-zinc-300 tabular-nums">
+                Paid:{" "}
+                <strong className="text-emerald-300">
+                  ₹{learnerCtx.payment_summary.amount_paid.toLocaleString("en-IN")}
+                </strong>{" "}
+                / ₹{learnerCtx.payment_summary.total_amount.toLocaleString("en-IN")}
+                {learnerCtx.payment_summary.balance_due > 0 ? (
+                  <>
+                    {" "}
+                    · Balance Due:{" "}
+                    <strong className="text-amber-300">
+                      ₹{learnerCtx.payment_summary.balance_due.toLocaleString("en-IN")}
+                    </strong>
+                  </>
+                ) : (
+                  <span className="ml-1.5 text-emerald-300">· Paid in full</span>
+                )}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={quoteBusy}
+            onClick={() => void handleDownloadQuote()}
+            className="fg-press inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-3.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            {quoteBusy ? "Generating..." : "Quotation PDF"}
+          </button>
+        </div>
+      )}
+
+      {/* Step 1: Lesson Type & Date Selector (filtered strictly to enrolled courses) */}
       <div className="space-y-5 rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100 p-1">
-            {PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setPresetId(p.id);
-                  setSelectedStart(null);
-                  setBookedInfo(null);
-                  setLocalError(null);
-                }}
-                className={cn(
-                  "fg-press rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
-                  presetId === p.id
-                    ? "bg-zinc-950 text-white shadow-sm"
-                    : "text-zinc-600 hover:text-zinc-950"
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          {availablePresets.length === 1 ? (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-zinc-950 bg-zinc-950 px-4 py-2 text-xs font-semibold text-white">
+              <span>{availablePresets[0].label}</span>
+              {availablePresets[0].course_name !== availablePresets[0].label && (
+                <span className="text-zinc-300">· {availablePresets[0].course_name}</span>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100 p-1">
+              {availablePresets.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setPresetId(p.id);
+                    setSelectedStart(null);
+                    setBookedInfo(null);
+                    setLocalError(null);
+                  }}
+                  className={cn(
+                    "fg-press rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
+                    preset.id === p.id
+                      ? "bg-zinc-950 text-white shadow-sm"
+                      : "text-zinc-600 hover:text-zinc-950"
+                  )}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2.5">
             {learnerCtx && (

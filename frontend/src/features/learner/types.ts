@@ -1,3 +1,49 @@
+export interface LearnerCourseInfo {
+  id: string;
+  code: string;
+  name: string;
+  vehicle_kind: "CAR" | "SCOOTER";
+  school_fee: number;
+  govt_rto_fee: number;
+  total_lessons: number;
+  lesson_duration_mins: number;
+  includes_pickup: boolean;
+  includes_theory: boolean;
+  simulator_sessions: number;
+  includes_licence_support: boolean;
+  description: string | null;
+}
+
+export interface LearnerEnrolledCourse {
+  enrollment_id: string;
+  status: string;
+  total_lessons: number;
+  lessons_completed: number;
+  lessons_remaining: number;
+  extra_lessons_taken: number;
+  start_date: string;
+  course: LearnerCourseInfo | null;
+}
+
+export interface LearnerPaymentSummary {
+  has_invoice: boolean;
+  latest_invoice_id: string | null;
+  latest_invoice_number: string | null;
+  due_date: string | null;
+  school_fee: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  govt_rto_fee: number;
+  gst_rate_percent: number;
+  total_amount: number;
+  amount_paid: number;
+  balance_due: number;
+  paid_percent: number;
+  min_partial_amount: number;
+  payment_status: "PAID" | "PARTIAL" | "UNPAID" | "NO_COURSE";
+  lesson_access_status: "FULL_ACCESS" | "ACTIVE_PARTIAL" | "PAYMENT_REQUIRED" | "NO_COURSE";
+}
+
 export interface LearnerDashboardSummary {
   total_lessons: number;
   lessons_completed: number;
@@ -7,6 +53,11 @@ export interface LearnerDashboardSummary {
   licence_stage: string | null;
   address: string | null;
   pickup_address: string | null;
+  enrolled_courses: LearnerEnrolledCourse[];
+  allowed_vehicle_kinds: ("CAR" | "SCOOTER")[];
+  has_multiple_courses: boolean;
+  available_courses: LearnerCourseInfo[];
+  payment_summary: LearnerPaymentSummary;
 }
 
 export interface LearnerProfile {

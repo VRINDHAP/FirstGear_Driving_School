@@ -56,3 +56,15 @@ export async function downloadAdminReportPdf(
     `firstgear-report-${period}.pdf`
   );
 }
+
+/**
+ * Downloads a structured A4 Course Fee Quotation PDF for the learner's enrolled course(s)
+ * or a specific course when `courseId` is provided.
+ */
+export async function downloadQuotationPdf(courseId?: string): Promise<void> {
+  const qs = courseId ? `?course_id=${encodeURIComponent(courseId)}` : "";
+  await downloadAuthenticatedPdf(
+    `/learner/quotation/pdf${qs}`,
+    courseId ? `firstgear-course-quotation.pdf` : `firstgear-my-course-quotation.pdf`
+  );
+}
