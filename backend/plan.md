@@ -13,7 +13,7 @@
 | `backend/core/*` | Shared (PR required) | JWT, RBAC guards, Supabase Storage, WebSocket manager |
 | `backend/shared/*` | Shared (PR required) | SQLAlchemy ORM models, common schemas, GST/RTO/3h rules |
 | `backend/modules/auth/*` | Shared (PR required) | Login, Register, `/me`, Token refresh |
-| `backend/modules/admin/*` | **Nandhana** (Owner / Admin) | Owner dashboard, enquiries overview, fleet, fines, payroll, reports |
+| `backend/modules/admin/*` | **Nandana** (Owner / Admin) | Owner dashboard, enquiries overview, fleet, fines, payroll, reports |
 | `backend/modules/learner/*` | **Sooraj** (Learner) | Self-booking, 3h cancellation, KYC, quiz, licence, invoices |
 | `backend/modules/instructor/*` | **Surya** (Instructor) | Instructor timetable, post-lesson progress notes, leave toggle, breakdowns |
 | `backend/modules/staff/*` | **Vrindha** (Staff / Tutor Desk) | Enquiries intake, admissions, KYC onboarding, RTO tracking, fee collection |

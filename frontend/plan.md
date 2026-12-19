@@ -9,7 +9,7 @@
 
 | Member | Route Pages | Isolated Feature Directory |
 | :--- | :--- | :--- |
-| **Nandhana** (Owner / Admin) | `src/app/admin/**` | `src/features/admin/**` |
+| **Nandana** (Owner / Admin) | `src/app/admin/**` | `src/features/admin/**` |
 | **Sooraj** (Learner) | `src/app/learner/**` | `src/features/learner/**` |
 | **Surya** (Instructor) | `src/app/instructor/**` | `src/features/instructor/**` |
 | **Vrindha** (Staff / Tutor Desk & Parent) | `src/app/staff/**`<br>`src/app/parent/**` | `src/features/staff/**`<br>`src/features/parent/**` |

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 const PORTALS = [
   {
     title: "Owner / Admin Portal",
-    owner: "Nandhana",
+    owner: "Nandana",
     href: "/admin/dashboard",
     description:
       "Owner analytics, master timetable, fleet & breakdown reassignment, traffic fine tracing, RTO pipeline, GST billing, and instructor payroll.",

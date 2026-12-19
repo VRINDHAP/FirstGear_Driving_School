@@ -54,7 +54,7 @@ FirstGear_Driving_School/
 ├── .gitignore
 │
 ├── docs/                           # Personalized developer handbooks & commit schedules
-│   ├── nandhana-owner.md           # Nandhana: Owner / Admin Portal + Admin API
+│   ├── nandana-owner.md           # Nandana: Owner / Admin Portal + Admin API
 │   ├── sooraj-learner.md           # Sooraj: Learner Portal + Learner API
 │   ├── surya-instructor.md         # Surya: Instructor Portal + Instructor API
 │   └── vrindha-staff-parent.md     # Vrindha: Staff / Tutor Desk + Parent Portal & APIs
@@ -72,13 +72,13 @@ FirstGear_Driving_School/
 │       │   ├── layout.tsx          # Root providers (TanStack Query, WebSocket)
 │       │   ├── page.tsx            # Landing / Portal directory
 │       │   ├── (auth)/             # Shared login & trial/registration pages
-│       │   ├── admin/              # [NANDHANA] /admin/* Owner & Operations pages
+│       │   ├── admin/              # [NANDANA] /admin/* Owner & Operations pages
 │       │   ├── learner/            # [SOORAJ]   /learner/* Student pages
 │       │   ├── instructor/         # [SURYA]    /instructor/* Driving Instructor pages
 │       │   ├── staff/              # [VRINDHA]  /staff/* Office Staff & Tutor Desk pages
 │       │   └── parent/             # [VRINDHA]  /parent/* Parent / Guardian pages
 │       ├── features/               # Strictly isolated domain code per member
-│       │   ├── admin/              # [NANDHANA] components/, hooks/, api.ts, types.ts
+│       │   ├── admin/              # [NANDANA] components/, hooks/, api.ts, types.ts
 │       │   ├── learner/            # [SOORAJ]   components/, hooks/, api.ts, types.ts
 │       │   ├── instructor/         # [SURYA]    components/, hooks/, api.ts, types.ts
 │       │   ├── staff/              # [VRINDHA]  components/, hooks/, api.ts, types.ts
@@ -110,7 +110,7 @@ FirstGear_Driving_School/
 │   │   └── utils.py                # GST math, 3h cancellation, 30d/6m licence helpers
 │   └── modules/
 │       ├── auth/                   # Shared login, register, /me
-│       ├── admin/                  # [NANDHANA] router.py, service.py, schemas.py
+│       ├── admin/                  # [NANDANA] router.py, service.py, schemas.py
 │       ├── learner/                # [SOORAJ]   router.py, service.py, schemas.py
 │       ├── instructor/             # [SURYA]    router.py, service.py, schemas.py
 │       ├── staff/                  # [VRINDHA]  router.py, service.py, schemas.py
@@ -126,13 +126,13 @@ FirstGear_Driving_School/
 ## 3. Shared Roles & RBAC Matrix
 
 Enum `UserRole`:
-- `ADMIN` — **Nandhana**: School Owner / Operations Manager (`/admin/*`, `/api/v1/admin/*`)
+- `ADMIN` — **Nandana**: School Owner / Operations Manager (`/admin/*`, `/api/v1/admin/*`)
 - `LEARNER` — **Sooraj**: Enrolled / Trial Student (`/learner/*`, `/api/v1/learner/*`)
 - `INSTRUCTOR` — **Surya**: Driving Instructor (`/instructor/*`, `/api/v1/instructor/*`)
 - `STAFF` — **Vrindha**: Office Staff / Tutor Desk (`/staff/*`, `/api/v1/staff/*`)
 - `PARENT` — **Vrindha**: Linked Parent / Guardian (`/parent/*`, `/api/v1/parent/*`)
 
-| Resource | ADMIN (Nandhana) | INSTRUCTOR (Surya) | STAFF (Vrindha) | LEARNER (Sooraj) | PARENT (Vrindha) |
+| Resource | ADMIN (Nandana) | INSTRUCTOR (Surya) | STAFF (Vrindha) | LEARNER (Sooraj) | PARENT (Vrindha) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Enquiries & Admissions | CRUD | — | CRUD | Create (Trial) | Read (Own child) |
 | Learners & KYC | CRUD / Verify | Read History | Read / Upload | Read / Update Self | Read Linked Child |
@@ -170,7 +170,7 @@ Enum `UserRole`:
   ```
 - **Route Prefixes**:
   - `/api/v1/auth/*` — Shared Authentication
-  - `/api/v1/admin/*` — Nandhana (Owner / Admin)
+  - `/api/v1/admin/*` — Nandana (Owner / Admin)
   - `/api/v1/learner/*` — Sooraj (Learner)
   - `/api/v1/instructor/*` — Surya (Instructor)
   - `/api/v1/staff/*` — Vrindha (Staff / Tutor Desk)
@@ -223,7 +223,7 @@ All tables live in `database/schema.sql` and `backend/shared/models.py`:
 ```text
 main (protected — deployable production only)
  └── dev (integration branch — merge PRs here daily)
-      ├── feat/nandhana-<feature>  (Nandhana — Owner / Admin)
+      ├── feat/nandana-<feature>  (Nandana — Owner / Admin)
       ├── feat/sooraj-<feature>    (Sooraj   — Learner)
       ├── feat/surya-<feature>     (Surya    — Instructor)
       └── feat/vrindha-<feature>   (Vrindha  — Staff / Tutor Desk & Parent)
@@ -234,7 +234,7 @@ main (protected — deployable production only)
 2. **Push Daily**: Push your feature branch to GitHub at the end of every work session so teammates can track progress and CI/reviews stay continuous.
 3. **Pull `dev` Before Starting**: Run `git fetch origin && git rebase origin/dev` (or merge `origin/dev`) at the start of every session.
 4. **Conventional Commit Format**:
-   - `feat(admin): add vehicle breakdown reassignment endpoint` *(Nandhana)*
+   - `feat(admin): add vehicle breakdown reassignment endpoint` *(Nandana)*
    - `feat(learner): add React Big Calendar self-booking view` *(Sooraj)*
    - `feat(instructor): implement mobile post-lesson skill rating form` *(Surya)*
    - `feat(staff): add 1-click trial-to-admission conversion endpoint` *(Vrindha)*

@@ -1,4 +1,4 @@
-"""Nandhana (Admin Portal) — Pydantic request/response schemas."""
+"""Nandana (Admin Portal) — Pydantic request/response schemas."""
 
 from decimal import Decimal
 from pydantic import BaseModel

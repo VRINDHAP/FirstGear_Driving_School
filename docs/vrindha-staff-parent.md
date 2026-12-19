@@ -16,7 +16,7 @@
 | **Staff / Tutor Desk Backend** | `backend/modules/staff/**` (`router.py`, `service.py`, `schemas.py`) |
 | **Parent Portal Frontend** | `frontend/src/app/parent/**` & `frontend/src/features/parent/**` |
 | **Parent Portal Backend** | `backend/modules/parent/**` (`router.py`, `service.py`, `schemas.py`) |
-| **Do NOT Touch Without PR** | `admin/` (Nandhana), `learner/` (Sooraj), `instructor/` (Surya), `backend/shared/models.py`, `frontend/src/components/ui/`. |
+| **Do NOT Touch Without PR** | `admin/` (Nandana), `learner/` (Sooraj), `instructor/` (Surya), `backend/shared/models.py`, `frontend/src/components/ui/`. |
 
 ---
 
@@ -81,7 +81,7 @@ Handles front-office operations: enquiries, trial-to-admission onboarding, paren
 
 ## 5. Strict Minimal & Consistent UI Rules (Vrindha)
 
-> **Non-Negotiable**: Both your Staff Desk and Parent Portal pages MUST visually match Nandhana's, Sooraj's, and Surya's portals identically. Follow [`../plan.md`](../plan.md#8-strict-minimal--consistent-ui-standard-mandatory-across-all-4-portals).
+> **Non-Negotiable**: Both your Staff Desk and Parent Portal pages MUST visually match Nandana's, Sooraj's, and Surya's portals identically. Follow [`../plan.md`](../plan.md#8-strict-minimal--consistent-ui-standard-mandatory-across-all-4-portals).
 
 - **Locked Visual Tokens**: `bg-slate-50` page canvas, `bg-white border border-slate-200 rounded-lg shadow-sm` cards, `text-slate-900` headings, `text-slate-500` helper text, `bg-blue-600` primary CTA. **Zero gradients, zero custom CSS files, zero extra UI libraries — shadcn/ui + Lucide (`h-4 w-4`) only.**
 - **Standard Page Anatomy**:
@@ -101,7 +101,7 @@ Handles front-office operations: enquiries, trial-to-admission onboarding, paren
 
 ## 6. Mandatory Git & Regular Commit Rules (Vrindha)
 
-> **Team Commitment**: Nandhana, Sooraj, Surya, and Vrindha MUST all commit regularly so progress is transparent, rollbacks are easy, and GitHub reflects steady daily contributions.
+> **Team Commitment**: Nandana, Sooraj, Surya, and Vrindha MUST all commit regularly so progress is transparent, rollbacks are easy, and GitHub reflects steady daily contributions.
 
 ### Your Branch Pattern
 ```bash

@@ -5,7 +5,7 @@ export default function InstructorBreakdownsPage() {
         Urgent Vehicle Breakdown Alert
       </h1>
       <p className="text-sm text-slate-500">
-        Surya — One-tap breakdown report (e.g., Car 7 won&apos;t start at 6:15 AM) broadcasting immediately via WebSocket to Nandhana (Owner/Admin).
+        Surya — One-tap breakdown report (e.g., Car 7 won&apos;t start at 6:15 AM) broadcasting immediately via WebSocket to Nandana (Owner/Admin).
       </p>
     </div>
   );

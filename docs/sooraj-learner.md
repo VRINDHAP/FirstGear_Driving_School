@@ -14,7 +14,7 @@
 | **Next.js Pages** | `frontend/src/app/learner/**` |
 | **Frontend Feature Code** | `frontend/src/features/learner/**` (`components/`, `hooks/`, `api.ts`, `types.ts`) |
 | **FastAPI Backend Module** | `backend/modules/learner/**` (`router.py`, `service.py`, `schemas.py`) |
-| **Do NOT Touch Without PR** | `admin/` (Nandhana), `instructor/` (Surya), `staff/` & `parent/` (Vrindha), `backend/shared/models.py`, `frontend/src/components/ui/`. |
+| **Do NOT Touch Without PR** | `admin/` (Nandana), `instructor/` (Surya), `staff/` & `parent/` (Vrindha), `backend/shared/models.py`, `frontend/src/components/ui/`. |
 
 ---
 
@@ -68,7 +68,7 @@ All routes require `Depends(require_roles(UserRole.LEARNER))` and strictly scope
 
 ## 5. Strict Minimal & Consistent UI Rules (Sooraj)
 
-> **Non-Negotiable**: Every Learner page MUST visually match Nandhana's, Surya's, and Vrindha's portals identically. Follow [`../plan.md`](../plan.md#8-strict-minimal--consistent-ui-standard-mandatory-across-all-4-portals).
+> **Non-Negotiable**: Every Learner page MUST visually match Nandana's, Surya's, and Vrindha's portals identically. Follow [`../plan.md`](../plan.md#8-strict-minimal--consistent-ui-standard-mandatory-across-all-4-portals).
 
 - **Minimal, Calm & Mobile-First**: Beginners are often nervous — keep every screen clean, scannable, and distraction-free on phones. Stick strictly to `bg-slate-50` canvas, `bg-white border border-slate-200 rounded-lg shadow-sm` cards, `text-slate-900` headings, `text-slate-500` helper text, and `bg-blue-600` primary CTA. **Zero gradients, zero custom CSS files, zero extra UI libraries — shadcn/ui + Lucide (`h-4 w-4`) only.**
 - **Standard Page Anatomy**:
@@ -87,7 +87,7 @@ All routes require `Depends(require_roles(UserRole.LEARNER))` and strictly scope
 
 ## 6. Mandatory Git & Regular Commit Rules (Sooraj)
 
-> **Team Commitment**: Nandhana, Sooraj, Surya, and Vrindha MUST all commit regularly so progress is transparent, rollbacks are easy, and GitHub reflects steady daily contributions.
+> **Team Commitment**: Nandana, Sooraj, Surya, and Vrindha MUST all commit regularly so progress is transparent, rollbacks are easy, and GitHub reflects steady daily contributions.
 
 ### Your Branch Pattern
 ```bash

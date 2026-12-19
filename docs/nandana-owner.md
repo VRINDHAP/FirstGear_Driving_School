@@ -1,6 +1,6 @@
-# Nandhana's Handbook — Owner / Admin Portal (`admin`)
+# Nandana's Handbook — Owner / Admin Portal (`admin`)
 
-> **Developer**: **Nandhana**
+> **Developer**: **Nandana**
 > **Role Owned**: School Owner & Operations Administrator
 > **Portal URL**: `/admin/*` | **API Prefix**: `/api/v1/admin/*` | **RBAC Role**: `ADMIN`
 > **Read First**: [`../plan.md`](../plan.md)
@@ -9,7 +9,7 @@
 
 ## 1. Your Owned Files (Strict Boundary — Zero Merge Conflicts)
 
-| Layer | Owned Paths (Nandhana Only) |
+| Layer | Owned Paths (Nandana Only) |
 | :--- | :--- |
 | **Next.js Pages** | `frontend/src/app/admin/**` |
 | **Frontend Feature Code** | `frontend/src/features/admin/**` (`components/`, `hooks/`, `api.ts`, `types.ts`) |
@@ -65,7 +65,7 @@ All routes require `Depends(require_roles(UserRole.ADMIN))`:
 
 ---
 
-## 5. Strict Minimal & Consistent UI Rules (Nandhana)
+## 5. Strict Minimal & Consistent UI Rules (Nandana)
 
 > **Non-Negotiable**: Every Owner/Admin page MUST visually match Sooraj's, Surya's, and Vrindha's portals identically. Follow [`../plan.md`](../plan.md#8-strict-minimal--consistent-ui-standard-mandatory-across-all-4-portals).
 
@@ -84,26 +84,26 @@ All routes require `Depends(require_roles(UserRole.ADMIN))`:
 
 ---
 
-## 6. Mandatory Git & Regular Commit Rules (Nandhana)
+## 6. Mandatory Git & Regular Commit Rules (Nandana)
 
-> **Team Commitment**: Nandhana, Sooraj, Surya, and Vrindha MUST all commit regularly so progress is transparent, rollbacks are easy, and GitHub reflects steady daily contributions.
+> **Team Commitment**: Nandana, Sooraj, Surya, and Vrindha MUST all commit regularly so progress is transparent, rollbacks are easy, and GitHub reflects steady daily contributions.
 
 ### Your Branch Pattern
 ```bash
 git checkout dev
 git pull origin dev
-git checkout -b feat/nandhana-<short-topic>
+git checkout -b feat/nandana-<short-topic>
 # Examples:
-# feat/nandhana-owner-dashboard
-# feat/nandhana-fleet-breakdown-reassign
-# feat/nandhana-traffic-fine-trace
-# feat/nandhana-gst-billing-payroll
+# feat/nandana-owner-dashboard
+# feat/nandana-fleet-breakdown-reassign
+# feat/nandana-traffic-fine-trace
+# feat/nandana-gst-billing-payroll
 ```
 
 ### Commit Frequency Checklist
 - [ ] **Commit every 45–90 minutes** or right after each discrete unit (1 API endpoint, 1 service function, 1 TanStack hook, 1 table/dialog, or 1 bug fix).
 - [ ] **Minimum 2–3 clean commits per work session** — NEVER hold changes for days in one giant commit.
-- [ ] **Push daily** at the end of every work session: `git push -u origin feat/nandhana-<topic>`.
+- [ ] **Push daily** at the end of every work session: `git push -u origin feat/nandana-<topic>`.
 - [ ] **Open small Pull Requests into `dev` every 1–2 days** and rebase on `origin/dev` before starting each session.
 
 ### Good Commit Message Examples

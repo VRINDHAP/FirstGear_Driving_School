@@ -1,4 +1,4 @@
-"""Nandhana (Admin Portal) — Business logic & database queries."""
+"""Nandana (Admin Portal) — Business logic & database queries."""
 
 from datetime import date, timedelta
 from decimal import Decimal

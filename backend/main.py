@@ -28,7 +28,7 @@ app.add_middleware(
 
 # Register Modular API Routers
 app.include_router(auth_router, prefix=f"{settings.api_v1_prefix}/auth", tags=["Auth"])
-app.include_router(admin_router, prefix=f"{settings.api_v1_prefix}/admin", tags=["Owner / Admin (Nandhana)"])
+app.include_router(admin_router, prefix=f"{settings.api_v1_prefix}/admin", tags=["Owner / Admin (Nandana)"])
 app.include_router(learner_router, prefix=f"{settings.api_v1_prefix}/learner", tags=["Learner (Sooraj)"])
 app.include_router(instructor_router, prefix=f"{settings.api_v1_prefix}/instructor", tags=["Instructor (Surya)"])
 app.include_router(staff_router, prefix=f"{settings.api_v1_prefix}/staff", tags=["Staff / Tutor Desk (Vrindha)"])
