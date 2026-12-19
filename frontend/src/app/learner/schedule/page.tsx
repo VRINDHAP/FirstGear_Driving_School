@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatINR } from "@/lib/utils";
 import { LoadingCards, EmptyCard, ErrorCard, InlineWarning, InlineError, InlineSuccess } from "@/features/learner/components/state-views";
+import type { LearnerLesson } from "@/features/learner/types";
 
 function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("en-IN", {
@@ -54,14 +55,14 @@ export default function LearnerSchedulePage() {
   const rescheduleLesson = useRescheduleLesson();
   const cancelLesson = useCancelLesson();
 
-  const [rescheduleModal, setRescheduleModal] = useState<{ lesson: typeof lessons[0]; newDate: string; newTime: string } | null>(null);
-  const [cancelModal, setCancelModal] = useState<typeof lessons[0] | null>(null);
+  const [rescheduleModal, setRescheduleModal] = useState<{ lesson: LearnerLesson; newDate: string; newTime: string } | null>(null);
+  const [cancelModal, setCancelModal] = useState<LearnerLesson | null>(null);
   const [cancelReason, setCancelReason] = useState("");
 
   const upcomingLessons = lessons?.filter((l) => l.status === "SCHEDULED" && isUpcoming(l.start_time)) || [];
   const pastLessons = lessons?.filter((l) => !isUpcoming(l.start_time) || l.status !== "SCHEDULED") || [];
 
-  const handleRescheduleOpen = (lesson: typeof lessons[0]) => {
+  const handleRescheduleOpen = (lesson: LearnerLesson) => {
     const date = new Date(lesson.start_time);
     setRescheduleModal({
       lesson,
@@ -85,7 +86,7 @@ export default function LearnerSchedulePage() {
     }
   };
 
-  const handleCancelOpen = (lesson: typeof lessons[0]) => {
+  const handleCancelOpen = (lesson: LearnerLesson) => {
     setCancelModal(lesson);
     setCancelReason("");
   };
@@ -316,9 +317,9 @@ export default function LearnerSchedulePage() {
 }
 
 interface LessonCardProps {
-  lesson: NonNullable<typeof lessons>[0];
-  onReschedule?: (lesson: typeof lessons[0]) => void;
-  onCancel?: (lesson: typeof lessons[0]) => void;
+  lesson: LearnerLesson;
+  onReschedule?: (lesson: LearnerLesson) => void;
+  onCancel?: (lesson: LearnerLesson) => void;
   rescheduleLoading?: boolean;
   cancelLoading?: boolean;
 }
