@@ -1533,3 +1533,336 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
 
   return { payment, invoice: updatedInvoice };
 }
+
+function getCurrentIstMonth() {
+  const ist = new Date(Date.now() + IST_OFFSET_MS);
+  const year = ist.getUTCFullYear();
+  const month = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+function getIstMonthRangeUtc(monthStr) {
+  const [yStr, mStr] = monthStr.split("-");
+  const year = Number(yStr);
+  const monthIdx = Number(mStr) - 1;
+  const startUtcMs = Date.UTC(year, monthIdx, 1) - IST_OFFSET_MS;
+  const endUtcMs = Date.UTC(year, monthIdx + 1, 1) - IST_OFFSET_MS;
+  return {
+    startIso: new Date(startUtcMs).toISOString(),
+    endIso: new Date(endUtcMs).toISOString(),
+  };
+}
+
+export async function listPayroll(month = getCurrentIstMonth()) {
+  const { data, error } = await supabase
+    .from("instructor_payroll")
+    .select(
+      "id, instructor_id, period_month, total_lessons, total_hours, hourly_rate, gross_pay, deductions, net_pay, status, paid_at, created_at, instructor:instructors(id, shift, user:users(full_name, phone))"
+    )
+    .eq("period_month", month)
+    .order("created_at", { ascending: true });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  const records = (data || []).map((r) => ({
+    id: r.id,
+    instructor_id: r.instructor_id,
+    instructor_name: r.instructor?.user?.full_name || "Instructor",
+    instructor_phone: r.instructor?.user?.phone || null,
+    shift: r.instructor?.shift || null,
+    period_month: r.period_month,
+    total_lessons: r.total_lessons,
+    total_hours: Number(r.total_hours || 0),
+    hourly_rate: Number(r.hourly_rate || 0),
+    gross_pay: Number(r.gross_pay || 0),
+    deductions: Number(r.deductions || 0),
+    net_pay: Number(r.net_pay || 0),
+    status: r.status,
+    paid_at: r.paid_at,
+  }));
+
+  const totalHours = records.reduce((s, r) => s + r.total_hours, 0);
+  const totalNetPay = records.reduce((s, r) => s + r.net_pay, 0);
+  const paidCount = records.filter((r) => r.status === "PAID").length;
+
+  return {
+    period_month: month,
+    records,
+    summary: {
+      instructor_count: records.length,
+      total_hours: Number(totalHours.toFixed(2)),
+      total_net_pay_inr: Number(totalNetPay.toFixed(2)),
+      paid_count: paidCount,
+      pending_count: records.length - paidCount,
+    },
+  };
+}
+
+export async function generatePayrollForMonth(month = getCurrentIstMonth()) {
+  const { startIso, endIso } = getIstMonthRangeUtc(month);
+
+  const [instRes, lessonsRes, existingRes] = await Promise.all([
+    supabase
+      .from("instructors")
+      .select("id, user_id, hourly_rate, user:users(full_name)")
+      .eq("staff_kind", "INSTRUCTOR"),
+    supabase
+      .from("lessons")
+      .select("instructor_id, duration_mins")
+      .eq("status", "COMPLETED")
+      .gte("start_time", startIso)
+      .lt("start_time", endIso),
+    supabase
+      .from("instructor_payroll")
+      .select("id, instructor_id, status, deductions")
+      .eq("period_month", month),
+  ]);
+
+  if (instRes.error) throw new AppError(500, instRes.error.message, "DB_ERROR");
+  if (lessonsRes.error) throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
+  if (existingRes.error) throw new AppError(500, existingRes.error.message, "DB_ERROR");
+
+  const statsByInstructor = new Map();
+  for (const l of lessonsRes.data || []) {
+    const prev = statsByInstructor.get(l.instructor_id) || { lessons: 0, mins: 0 };
+    statsByInstructor.set(l.instructor_id, {
+      lessons: prev.lessons + 1,
+      mins: prev.mins + Number(l.duration_mins || 0),
+    });
+  }
+
+  const existingByInstructor = new Map();
+  for (const row of existingRes.data || []) {
+    existingByInstructor.set(row.instructor_id, row);
+  }
+
+  let skippedPaid = 0;
+  const rowsToUpsert = [];
+
+  for (const inst of instRes.data || []) {
+    const existing = existingByInstructor.get(inst.id);
+    if (existing && existing.status === "PAID") {
+      skippedPaid += 1;
+      continue;
+    }
+
+    const stats = statsByInstructor.get(inst.id) || { lessons: 0, mins: 0 };
+    const totalHours = Number((stats.mins / 60).toFixed(2));
+    const hourlyRate = Number(inst.hourly_rate || 0);
+    const grossPay = Number((totalHours * hourlyRate).toFixed(2));
+    const deductions = Number(existing?.deductions || 0);
+    const netPay = Number(Math.max(0, grossPay - deductions).toFixed(2));
+
+    rowsToUpsert.push({
+      instructor_id: inst.id,
+      period_month: month,
+      total_lessons: stats.lessons,
+      total_hours: totalHours,
+      hourly_rate: hourlyRate,
+      gross_pay: grossPay,
+      deductions,
+      net_pay: netPay,
+      status: existing?.status === "APPROVED" ? "APPROVED" : "DRAFT",
+    });
+  }
+
+  if (rowsToUpsert.length > 0) {
+    const { error: upsertErr } = await supabase
+      .from("instructor_payroll")
+      .upsert(rowsToUpsert, { onConflict: "instructor_id,period_month" });
+    if (upsertErr) throw new AppError(500, upsertErr.message, "DB_ERROR");
+  }
+
+  const updated = await listPayroll(month);
+  return {
+    ...updated,
+    generated_count: rowsToUpsert.length,
+    skipped_paid_count: skippedPaid,
+  };
+}
+
+export async function updatePayrollStatus(payrollId, { status = "PAID", deductions } = {}) {
+  const { data: existing, error: exErr } = await supabase
+    .from("instructor_payroll")
+    .select("id, period_month, gross_pay, deductions, status, instructor:instructors(user_id)")
+    .eq("id", payrollId)
+    .maybeSingle();
+
+  if (exErr) throw new AppError(500, exErr.message, "DB_ERROR");
+  if (!existing) throw new AppError(404, "Payroll record not found", "NOT_FOUND");
+  if (existing.status === "PAID" && status !== "PAID") {
+    throw new AppError(409, "Cannot revert an already paid payroll record", "ALREADY_PAID");
+  }
+
+  const nextDeductions =
+    typeof deductions === "number" ? Number(deductions.toFixed(2)) : Number(existing.deductions || 0);
+  const nextNetPay = Number(Math.max(0, Number(existing.gross_pay) - nextDeductions).toFixed(2));
+
+  const patch = {
+    deductions: nextDeductions,
+    net_pay: nextNetPay,
+    status,
+  };
+  if (status === "PAID" && existing.status !== "PAID") {
+    patch.paid_at = new Date().toISOString();
+  }
+
+  const { data: updated, error: updErr } = await supabase
+    .from("instructor_payroll")
+    .update(patch)
+    .eq("id", payrollId)
+    .select()
+    .single();
+
+  if (updErr) throw new AppError(500, updErr.message, "DB_ERROR");
+
+  if (status === "PAID" && existing.status !== "PAID" && existing.instructor?.user_id) {
+    await supabase.from("notifications").insert({
+      user_id: existing.instructor.user_id,
+      title: `Payroll Paid (${existing.period_month})`,
+      message: `Your payout of ₹${nextNetPay.toFixed(2)} for ${existing.period_month} has been marked as paid.`,
+      category: "PAYMENT",
+    });
+  }
+
+  return updated;
+}
+
+export async function getReportsSummary(period = "month") {
+  const safePeriod = ["today", "week", "month"].includes(period) ? period : "month";
+  const { periodStarts } = getIstDateContext();
+  const periodStartIso = periodStarts[safePeriod];
+
+  const [invoicesRes, logsRes, licencesRes, enquiriesRes, vehiclesRes] = await Promise.all([
+    supabase
+      .from("invoices")
+      .select("total_amount, amount_paid, balance_due, created_at, enrollment:enrollments(course:courses(code, name))")
+      .gte("created_at", periodStartIso),
+    supabase
+      .from("vehicle_logs")
+      .select("vehicle_id, log_kind, amount, occurred_at")
+      .gte("occurred_at", periodStartIso),
+    supabase
+      .from("licence_applications")
+      .select("stage, attempt_count"),
+    supabase
+      .from("enquiries")
+      .select("status, created_at")
+      .gte("created_at", periodStartIso),
+    supabase
+      .from("vehicles")
+      .select("id, code, model_name, vehicle_kind"),
+  ]);
+
+  if (invoicesRes.error) throw new AppError(500, invoicesRes.error.message, "DB_ERROR");
+  if (logsRes.error) throw new AppError(500, logsRes.error.message, "DB_ERROR");
+  if (licencesRes.error) throw new AppError(500, licencesRes.error.message, "DB_ERROR");
+  if (enquiriesRes.error) throw new AppError(500, enquiriesRes.error.message, "DB_ERROR");
+  if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
+
+  // Income per course
+  const courseMap = new Map();
+  let totalIncome = 0;
+  for (const inv of invoicesRes.data || []) {
+    const courseName = inv.enrollment?.course?.name || "Other / Extra Lessons";
+    const courseCode = inv.enrollment?.course?.code || "OTHER";
+    const paid = Number(inv.amount_paid || 0);
+    const billed = Number(inv.total_amount || 0);
+    totalIncome += paid;
+    const prev = courseMap.get(courseCode) || {
+      course_code: courseCode,
+      course_name: courseName,
+      invoice_count: 0,
+      billed_inr: 0,
+      collected_inr: 0,
+    };
+    prev.invoice_count += 1;
+    prev.billed_inr += billed;
+    prev.collected_inr += paid;
+    courseMap.set(courseCode, prev);
+  }
+
+  const incomePerCourse = Array.from(courseMap.values())
+    .map((c) => ({
+      ...c,
+      billed_inr: Number(c.billed_inr.toFixed(2)),
+      collected_inr: Number(c.collected_inr.toFixed(2)),
+    }))
+    .sort((a, b) => b.collected_inr - a.collected_inr || b.billed_inr - a.billed_inr);
+
+  // Running cost per vehicle
+  const vehicleInfoMap = new Map();
+  for (const v of vehiclesRes.data || []) vehicleInfoMap.set(v.id, v);
+
+  const costMap = new Map();
+  let totalRunningCost = 0;
+  for (const log of logsRes.data || []) {
+    const amt = Number(log.amount || 0);
+    totalRunningCost += amt;
+    const info = vehicleInfoMap.get(log.vehicle_id);
+    const prev = costMap.get(log.vehicle_id) || {
+      vehicle_id: log.vehicle_id,
+      vehicle_code: info?.code || "Vehicle",
+      model_name: info?.model_name || "",
+      fuel_cost_inr: 0,
+      maintenance_cost_inr: 0,
+      total_cost_inr: 0,
+    };
+    if (log.log_kind === "FUEL") prev.fuel_cost_inr += amt;
+    else prev.maintenance_cost_inr += amt;
+    prev.total_cost_inr += amt;
+    costMap.set(log.vehicle_id, prev);
+  }
+
+  const runningCostPerVehicle = Array.from(costMap.values())
+    .map((v) => ({
+      ...v,
+      fuel_cost_inr: Number(v.fuel_cost_inr.toFixed(2)),
+      maintenance_cost_inr: Number(v.maintenance_cost_inr.toFixed(2)),
+      total_cost_inr: Number(v.total_cost_inr.toFixed(2)),
+    }))
+    .sort((a, b) => b.total_cost_inr - a.total_cost_inr);
+
+  // RTO first-try pass rate
+  const allLic = licencesRes.data || [];
+  const passed = allLic.filter((l) => l.stage === "DL_PASSED");
+  const failed = allLic.filter((l) => l.stage === "DL_FAILED");
+  const decidedCount = passed.length + failed.length;
+  const firstTryPassedCount = passed.filter((l) => (l.attempt_count || 1) <= 1).length;
+  const firstTryPassRate =
+    decidedCount === 0 ? 0 : Number(((firstTryPassedCount / decidedCount) * 100).toFixed(1));
+  const overallPassRate =
+    decidedCount === 0 ? 0 : Number(((passed.length / decidedCount) * 100).toFixed(1));
+
+  // Enquiry conversion rate
+  const allEnq = enquiriesRes.data || [];
+  const convertedEnq = allEnq.filter((e) => e.status === "CONVERTED").length;
+  const conversionRate =
+    allEnq.length === 0 ? 0 : Number(((convertedEnq / allEnq.length) * 100).toFixed(1));
+
+  return {
+    period: safePeriod,
+    period_start: periodStartIso,
+    headline: {
+      total_income_inr: Number(totalIncome.toFixed(2)),
+      total_running_cost_inr: Number(totalRunningCost.toFixed(2)),
+      first_try_pass_rate_pct: firstTryPassRate,
+      enquiry_conversion_rate_pct: conversionRate,
+    },
+    income_per_course: incomePerCourse,
+    running_cost_per_vehicle: runningCostPerVehicle,
+    rto_metrics: {
+      decided_count: decidedCount,
+      passed_count: passed.length,
+      failed_count: failed.length,
+      first_try_passed_count: firstTryPassedCount,
+      overall_pass_rate_pct: overallPassRate,
+      first_try_pass_rate_pct: firstTryPassRate,
+    },
+    enquiry_metrics: {
+      total_enquiries: allEnq.length,
+      converted_count: convertedEnq,
+      conversion_rate_pct: conversionRate,
+    },
+  };
+}

@@ -532,3 +532,79 @@ export interface RecordPaymentPayload {
   method: PaymentMethod;
   reference_no?: string;
 }
+
+export type PayrollStatus = "DRAFT" | "APPROVED" | "PAID";
+
+export interface AdminPayrollRecord {
+  id: string;
+  instructor_id: string;
+  instructor_name: string;
+  instructor_phone: string | null;
+  shift: string | null;
+  period_month: string;
+  total_lessons: number;
+  total_hours: number;
+  hourly_rate: number;
+  gross_pay: number;
+  deductions: number;
+  net_pay: number;
+  status: PayrollStatus;
+  paid_at: string | null;
+}
+
+export interface AdminPayrollResponse {
+  period_month: string;
+  records: AdminPayrollRecord[];
+  summary: {
+    instructor_count: number;
+    total_hours: number;
+    total_net_pay_inr: number;
+    paid_count: number;
+    pending_count: number;
+  };
+  generated_count?: number;
+  skipped_paid_count?: number;
+}
+
+export interface AdminReportCourseRow {
+  course_code: string;
+  course_name: string;
+  invoice_count: number;
+  billed_inr: number;
+  collected_inr: number;
+}
+
+export interface AdminReportVehicleRow {
+  vehicle_id: string;
+  vehicle_code: string;
+  model_name: string;
+  fuel_cost_inr: number;
+  maintenance_cost_inr: number;
+  total_cost_inr: number;
+}
+
+export interface AdminReportsSummary {
+  period: DashboardPeriod;
+  period_start: string;
+  headline: {
+    total_income_inr: number;
+    total_running_cost_inr: number;
+    first_try_pass_rate_pct: number;
+    enquiry_conversion_rate_pct: number;
+  };
+  income_per_course: AdminReportCourseRow[];
+  running_cost_per_vehicle: AdminReportVehicleRow[];
+  rto_metrics: {
+    decided_count: number;
+    passed_count: number;
+    failed_count: number;
+    first_try_passed_count: number;
+    overall_pass_rate_pct: number;
+    first_try_pass_rate_pct: number;
+  };
+  enquiry_metrics: {
+    total_enquiries: number;
+    converted_count: number;
+    conversion_rate_pct: number;
+  };
+}

@@ -16,12 +16,16 @@ import {
   enquiriesList,
   expiringLicences,
   fineTrace,
+  generatePayroll,
   invoicesList,
   learnerDetail,
   learnersList,
   licencesList,
+  payPayroll,
+  payrollList,
   reassignLesson,
   reassignVehicleBreakdown,
+  reportsSummary,
   timetable,
   updateInstructorLeave,
   updateLearnerKyc,
@@ -54,3 +58,7 @@ adminRoutes.get("/invoices", invoicesList);
 adminRoutes.post("/invoices", addInvoice);
 adminRoutes.post("/invoices/:id/payments", addPayment);
 adminRoutes.get("/dues", duesList);
+adminRoutes.get("/payroll", payrollList);
+adminRoutes.post("/payroll/generate", generatePayroll);
+adminRoutes.patch("/payroll/:id/pay", payPayroll);
+adminRoutes.get("/reports/summary", reportsSummary);

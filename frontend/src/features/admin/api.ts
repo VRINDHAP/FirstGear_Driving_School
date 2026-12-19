@@ -6,6 +6,8 @@ import type {
   AdminLearnerDetail,
   AdminLearnerSummary,
   AdminLicencesResponse,
+  AdminPayrollResponse,
+  AdminReportsSummary,
   AdminTimetableLesson,
   AdminTimetableResponse,
   AdminVehicleItem,
@@ -173,4 +175,25 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  getPayroll: (month: string) =>
+    apiRequest<AdminPayrollResponse>(`/admin/payroll?month=${encodeURIComponent(month)}`),
+
+  generatePayroll: (month: string) =>
+    apiRequest<AdminPayrollResponse>("/admin/payroll/generate", {
+      method: "POST",
+      body: JSON.stringify({ month }),
+    }),
+
+  updatePayrollStatus: (
+    payrollId: string,
+    payload: { status: "APPROVED" | "PAID"; deductions?: number }
+  ) =>
+    apiRequest(`/admin/payroll/${payrollId}/pay`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getReportsSummary: (period: DashboardPeriod = "month") =>
+    apiRequest<AdminReportsSummary>(`/admin/reports/summary?period=${period}`),
 };

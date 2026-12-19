@@ -6,15 +6,18 @@ import {
   createAdminLesson,
   createInvoice,
   createVehicle,
+  generatePayrollForMonth,
   getAdminTimetable,
   getDashboardSummary,
   getLearnerById,
+  getReportsSummary,
   listDueInvoices,
   listEnquiries,
   listExpiringLicences,
   listInvoices,
   listLearners,
   listLicences,
+  listPayroll,
   listVehicles,
   reassignAdminLesson,
   reassignBreakdownLessons,
@@ -23,6 +26,7 @@ import {
   traceTrafficFine,
   updateEnquiry,
   updateLicenceApplication,
+  updatePayrollStatus,
   updateVehicle,
   verifyLearnerKyc,
 } from "./admin.service.js";
@@ -516,6 +520,17 @@ export async function addInvoice(req, res, next) {
   }
 }
 
+const monthStrSchema = z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM format");
+
+const generatePayrollSchema = z.object({
+  month: monthStrSchema.optional(),
+});
+
+const payPayrollSchema = z.object({
+  status: z.enum(["APPROVED", "PAID"]).default("PAID"),
+  deductions: z.number().min(0).optional(),
+});
+
 export async function addPayment(req, res, next) {
   try {
     const parsedId = uuidParamSchema.safeParse(req.params.id);
@@ -528,6 +543,59 @@ export async function addPayment(req, res, next) {
     }
     const data = await recordInvoicePayment(parsedId.data, req.user.id, parsed.data);
     return sendSuccess(res, data, "Payment recorded", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function payrollList(req, res, next) {
+  try {
+    const month =
+      typeof req.query.month === "string" && monthStrSchema.safeParse(req.query.month).success
+        ? req.query.month
+        : undefined;
+    const data = await listPayroll(month);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function generatePayroll(req, res, next) {
+  try {
+    const parsed = generatePayrollSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      throw new AppError(400, "Use YYYY-MM format for month", "VALIDATION_ERROR");
+    }
+    const data = await generatePayrollForMonth(parsed.data.month);
+    return sendSuccess(res, data, "Payroll generated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function payPayroll(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid payroll ID format", "VALIDATION_ERROR");
+    }
+    const parsed = payPayrollSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid payroll update", "VALIDATION_ERROR");
+    }
+    const data = await updatePayrollStatus(parsedId.data, parsed.data);
+    return sendSuccess(res, data, `Payroll marked ${parsed.data.status}`);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function reportsSummary(req, res, next) {
+  try {
+    const period = ["today", "week", "month"].includes(req.query.period) ? req.query.period : "month";
+    const data = await getReportsSummary(period);
+    return sendSuccess(res, data);
   } catch (err) {
     return next(err);
   }
