@@ -14,7 +14,17 @@ export function createApp() {
 
   app.use(
     cors({
-      origin: env.corsOrigins,
+      origin(origin, callback) {
+        // Allow server-to-server / curl (no origin), configured origins, and any localhost/127.0.0.1 port in dev.
+        if (
+          !origin ||
+          env.corsOrigins.includes(origin) ||
+          (env.nodeEnv !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
+        ) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true,
     })
   );
