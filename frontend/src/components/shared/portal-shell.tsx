@@ -264,6 +264,16 @@ export function PortalShell({
 
             <button
               type="button"
+              onClick={handleSignOut}
+              aria-label="Sign out"
+              className="fg-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:border-zinc-950 hover:bg-zinc-950 hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Toggle navigation drawer"
               className="fg-press inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 md:hidden"

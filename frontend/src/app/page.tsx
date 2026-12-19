@@ -10,6 +10,8 @@ import {
   UserPlus,
 } from "lucide-react";
 import { CardDotPattern } from "@/features/instructor/components/card-svgs";
+import { EnquiryForm } from "@/components/shared/enquiry-form";
+import { HomeAuthActions } from "@/components/shared/home-auth-actions";
 
 const COURSES = [
   {
@@ -118,48 +120,62 @@ function HeroGraphic() {
     <div className="relative overflow-hidden rounded-2xl border border-zinc-900 bg-zinc-950 p-7 text-white shadow-sm sm:p-8">
       <CardDotPattern className="text-white/10" />
 
-      {/* Crisp automotive road & steering wheel SVG composition */}
+      {/* Crisp minimal white-line sedan car illustration on black card */}
       <svg
         viewBox="0 0 360 170"
         fill="none"
         className="relative mb-7 w-full text-white"
         aria-hidden="true"
       >
-        <path d="M16 146H344" stroke="currentColor" strokeWidth="1.2" opacity="0.25" />
         <path
-          d="M112 146L162 42H198L248 146"
+          d="M28 84H56M20 100H48M36 116H62"
           stroke="currentColor"
-          strokeWidth="1.5"
-          opacity="0.7"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          opacity="0.35"
+        />
+        <path d="M16 142H344" stroke="currentColor" strokeWidth="1.4" opacity="0.35" />
+        <path
+          d="M44 152H68M104 152H132M168 152H196M232 152H260M296 152H318"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          opacity="0.2"
         />
         <path
-          d="M180 54V70M180 84V104M180 118V140"
+          d="M68 118V104C68 97 73 92 80 91L108 87L136 58C142 52 150 49 158 49H224C234 49 243 53 250 61L272 86L302 91C310 92 316 99 316 107V118C316 122 313 125 309 125H289"
           stroke="currentColor"
           strokeWidth="2"
           strokeLinecap="round"
+          strokeLinejoin="round"
         />
-        <circle cx="180" cy="42" r="28" stroke="currentColor" strokeWidth="1.4" opacity="0.22" />
-        <circle cx="180" cy="42" r="16" stroke="currentColor" strokeWidth="1.5" opacity="0.65" />
+        <path d="M235 125H149" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        <path d="M95 125H75C71 125 68 122 68 118" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         <path
-          d="M164.5 40L176 42.5M195.5 40L184 42.5M180 46V58"
+          d="M118 87L142 62C146 58 151 56 157 56H188V87H118Z"
           stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          opacity="0.75"
-        />
-        <circle cx="180" cy="42" r="3" fill="currentColor" />
-        <path
-          d="M44 126C60 100 90 100 104 126"
-          stroke="currentColor"
-          strokeWidth="1.1"
-          opacity="0.3"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+          opacity="0.85"
         />
         <path
-          d="M256 126C272 104 300 104 316 126"
+          d="M196 56H222C229 56 236 59 241 65L259 87H196V56Z"
           stroke="currentColor"
-          strokeWidth="1.1"
-          opacity="0.3"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+          opacity="0.85"
         />
+        <path d="M192 87V123" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
+        <path d="M174 96H184M204 96H214" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+        <path d="M300 99H313" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M317 100L342 93M317 104L344 104" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" opacity="0.35" />
+        <path d="M70 100H78" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+        <circle cx="262" cy="125" r="22" stroke="currentColor" strokeWidth="2" fill="#09090B" />
+        <circle cx="262" cy="125" r="13" stroke="currentColor" strokeWidth="1.4" opacity="0.8" />
+        <circle cx="262" cy="125" r="4" fill="currentColor" />
+        <circle cx="122" cy="125" r="22" stroke="currentColor" strokeWidth="2" fill="#09090B" />
+        <circle cx="122" cy="125" r="13" stroke="currentColor" strokeWidth="1.4" opacity="0.8" />
+        <circle cx="122" cy="125" r="4" fill="currentColor" />
       </svg>
 
       <div className="relative grid grid-cols-2 gap-4 border-t border-white/15 pt-5">
@@ -199,15 +215,12 @@ export default function HomePage() {
             <a href="#how-it-works" className="hover:text-zinc-950">
               How it works
             </a>
+            <a href="#enquire" className="hover:text-zinc-950">
+              Enquire
+            </a>
           </nav>
 
-          <Link
-            href="/login"
-            prefetch={true}
-            className="fg-press inline-flex h-9 items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
-          >
-            Sign in
-          </Link>
+          <HomeAuthActions />
         </div>
       </header>
 
@@ -234,10 +247,10 @@ export default function HomePage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <a
-                href="#courses"
+                href="#enquire"
                 className="fg-press inline-flex h-12 items-center justify-center rounded-lg border border-zinc-300 bg-white px-6 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
               >
-                View courses &amp; fees
+                Enquire now
               </a>
             </div>
 
@@ -389,6 +402,23 @@ export default function HomePage() {
               );
             })}
           </div>
+        </section>
+        {/* Public Enquiry Form */}
+        <section id="enquire" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                Enquire Now
+              </p>
+              <h2 className="mt-1 text-3xl font-bold tracking-tight text-zinc-950">
+                Questions or want a trial lesson?
+              </h2>
+            </div>
+            <p className="text-xs text-zinc-500">
+              Goes straight to our front desk for a quick callback.
+            </p>
+          </div>
+          <EnquiryForm />
         </section>
       </main>
     </div>
