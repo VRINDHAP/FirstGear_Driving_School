@@ -1,4 +1,5 @@
 // Nandana (Owner / Admin Portal) — Supabase queries & business logic.
+import bcrypt from "bcryptjs";
 import { supabase } from "../../config/supabase.js";
 import { AppError } from "../../utils/response.js";
 import { calculateGstInvoice, computeLicenceDates } from "../../utils/businessRules.js";
@@ -1865,4 +1866,62 @@ export async function getReportsSummary(period = "month") {
       conversion_rate_pct: conversionRate,
     },
   };
+}
+
+export async function createStaffOrInstructorUser({
+  full_name,
+  email,
+  phone,
+  password,
+  role,
+  gender = "OTHER",
+  shift = "MORNING",
+  can_teach_car = true,
+  can_teach_scooter = false,
+  hourly_rate = 300,
+}) {
+  const { data: existing, error: existingErr } = await supabase
+    .from("users")
+    .select("id")
+    .or(`email.eq.${email},phone.eq.${phone}`)
+    .maybeSingle();
+
+  if (existingErr) throw new AppError(500, existingErr.message, "DB_ERROR");
+  if (existing) {
+    throw new AppError(409, "A user with this email or phone already exists", "USER_EXISTS");
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const { data: user, error: userErr } = await supabase
+    .from("users")
+    .insert({
+      email,
+      phone,
+      password_hash: passwordHash,
+      full_name,
+      role,
+      gender,
+      is_active: true,
+    })
+    .select("id, email, phone, full_name, role, gender, is_active, created_at")
+    .single();
+
+  if (userErr) throw new AppError(500, userErr.message, "DB_ERROR");
+
+  const { data: staffProfile, error: staffErr } = await supabase
+    .from("instructors")
+    .insert({
+      user_id: user.id,
+      staff_kind: role === "INSTRUCTOR" ? "INSTRUCTOR" : "OFFICE",
+      shift,
+      can_teach_car: role === "INSTRUCTOR" ? Boolean(can_teach_car) : false,
+      can_teach_scooter: role === "INSTRUCTOR" ? Boolean(can_teach_scooter) : false,
+      hourly_rate: Number(hourly_rate) || 300,
+    })
+    .select("id, staff_kind, shift, can_teach_car, can_teach_scooter, hourly_rate")
+    .single();
+
+  if (staffErr) throw new AppError(500, staffErr.message, "DB_ERROR");
+
+  return { user, profile: staffProfile };
 }

@@ -14,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AddTeamMemberCard } from "@/features/admin/components/add-team-member-card";
 import { useAdminDashboard } from "@/features/admin/hooks/use-admin-dashboard";
 import type { DashboardPeriod } from "@/features/admin/types";
 import { formatINR } from "@/lib/utils";
@@ -280,6 +281,8 @@ export default function AdminDashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          <AddTeamMemberCard />
         </>
       )}
     </div>

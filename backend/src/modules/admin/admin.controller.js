@@ -5,6 +5,7 @@ import {
   addVehicleLog,
   createAdminLesson,
   createInvoice,
+  createStaffOrInstructorUser,
   createVehicle,
   generatePayrollForMonth,
   getAdminTimetable,
@@ -596,6 +597,36 @@ export async function reportsSummary(req, res, next) {
     const period = ["today", "week", "month"].includes(req.query.period) ? req.query.period : "month";
     const data = await getReportsSummary(period);
     return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+const createTeamMemberSchema = z.object({
+  full_name: z.string().min(2).max(150),
+  email: z.string().email(),
+  phone: z.string().min(8).max(20),
+  password: z.string().min(6),
+  role: z.enum(["INSTRUCTOR", "STAFF"]),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]).default("OTHER"),
+  shift: z.enum(["MORNING", "EVENING", "FULL_DAY"]).default("MORNING"),
+  can_teach_car: z.boolean().default(true),
+  can_teach_scooter: z.boolean().default(false),
+  hourly_rate: z.number().min(0).default(300),
+});
+
+export async function createTeamMember(req, res, next) {
+  try {
+    const parsed = createTeamMemberSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        parsed.error.issues[0]?.message || "Invalid account details",
+        "VALIDATION_ERROR"
+      );
+    }
+    const data = await createStaffOrInstructorUser(parsed.data);
+    return sendSuccess(res, data, `${parsed.data.role} account created`, 201);
   } catch (err) {
     return next(err);
   }

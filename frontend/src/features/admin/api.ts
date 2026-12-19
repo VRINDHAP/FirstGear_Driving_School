@@ -15,6 +15,8 @@ import type {
   AdminVehiclesResponse,
   CreateInvoicePayload,
   CreateLessonPayload,
+  CreateTeamMemberPayload,
+  CreateTeamMemberResponse,
   CreateVehicleLogPayload,
   DashboardPeriod,
   EnquirySource,
@@ -196,4 +198,10 @@ export const adminApi = {
 
   getReportsSummary: (period: DashboardPeriod = "month") =>
     apiRequest<AdminReportsSummary>(`/admin/reports/summary?period=${period}`),
+
+  createTeamMember: (payload: CreateTeamMemberPayload) =>
+    apiRequest<CreateTeamMemberResponse>("/admin/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

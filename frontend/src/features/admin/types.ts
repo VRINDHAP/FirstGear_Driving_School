@@ -608,3 +608,36 @@ export interface AdminReportsSummary {
     conversion_rate_pct: number;
   };
 }
+
+export interface CreateTeamMemberPayload {
+  full_name: string;
+  email: string;
+  phone: string;
+  password: string;
+  role: "INSTRUCTOR" | "STAFF";
+  gender: "MALE" | "FEMALE" | "OTHER";
+  shift: "MORNING" | "EVENING" | "FULL_DAY";
+  can_teach_car: boolean;
+  can_teach_scooter: boolean;
+  hourly_rate: number;
+}
+
+export interface CreateTeamMemberResponse {
+  user: {
+    id: string;
+    email: string;
+    phone: string;
+    full_name: string;
+    role: "INSTRUCTOR" | "STAFF";
+    gender: "MALE" | "FEMALE" | "OTHER";
+    is_active: boolean;
+  };
+  profile: {
+    id: string;
+    staff_kind: "INSTRUCTOR" | "OFFICE";
+    shift: "MORNING" | "EVENING" | "FULL_DAY";
+    can_teach_car: boolean;
+    can_teach_scooter: boolean;
+    hourly_rate: number;
+  };
+}

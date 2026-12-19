@@ -7,6 +7,7 @@ import {
   addLesson,
   addPayment,
   addVehicle,
+  createTeamMember,
   createVehicleLog,
   dashboard,
   duesList,
@@ -62,3 +63,4 @@ adminRoutes.get("/payroll", payrollList);
 adminRoutes.post("/payroll/generate", generatePayroll);
 adminRoutes.patch("/payroll/:id/pay", payPayroll);
 adminRoutes.get("/reports/summary", reportsSummary);
+adminRoutes.post("/users", createTeamMember);
