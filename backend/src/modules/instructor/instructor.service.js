@@ -240,25 +240,28 @@ export async function getDashboardSummary(user) {
   const today = getIstDayRange(now);
   const month = getIstMonthRange(now);
 
-  const todayLessons = await fetchLessons(
-    instructor,
-    today.start.toISOString(),
-    today.end.toISOString(),
-    ["SCHEDULED", "IN_PROGRESS", "COMPLETED"]
-  );
+  // Run independent queries in parallel to cut dashboard latency.
+  const [todayLessons, completedRes, pendingNotes] = await Promise.all([
+    fetchLessons(
+      instructor,
+      today.start.toISOString(),
+      today.end.toISOString(),
+      ["SCHEDULED", "IN_PROGRESS", "COMPLETED"]
+    ),
+    // Month totals: count + minutes of COMPLETED lessons only (cancelled lessons are not paid).
+    supabase
+      .from("lessons")
+      .select("duration_mins")
+      .eq("instructor_id", instructor.id)
+      .eq("status", "COMPLETED")
+      .gte("start_time", month.start.toISOString())
+      .lt("start_time", month.end.toISOString()),
+    fetchPendingNotesLessons(instructor),
+  ]);
+  if (completedRes.error) throw dbError(completedRes.error);
 
-  // Month totals: count + minutes of COMPLETED lessons only (cancelled lessons are not paid).
-  const { data: completedRows, error: completedErr } = await supabase
-    .from("lessons")
-    .select("duration_mins")
-    .eq("instructor_id", instructor.id)
-    .eq("status", "COMPLETED")
-    .gte("start_time", month.start.toISOString())
-    .lt("start_time", month.end.toISOString());
-  if (completedErr) throw dbError(completedErr);
-
-  const totalMinutes = (completedRows || []).reduce((sum, r) => sum + (Number(r.duration_mins) || 0), 0);
-  const pendingNotes = await fetchPendingNotesLessons(instructor);
+  const completedRows = completedRes.data || [];
+  const totalMinutes = completedRows.reduce((sum, r) => sum + (Number(r.duration_mins) || 0), 0);
 
   // "Up next" = the running lesson, otherwise the earliest lesson that has not ended yet.
   const nextLesson =
@@ -858,14 +861,18 @@ export async function getLearnerHistory(learnerId) {
  * those are the ones most likely to break down under them.
  */
 export async function listInstructorVehicles(user) {
-  const { data, error } = await supabase
-    .from("vehicles")
-    .select("id, code, registration_no, model_name, vehicle_kind, status")
-    .order("code", { ascending: true });
-  if (error) throw dbError(error);
+  // Fetch fleet list and instructor profile in parallel.
+  const [vehiclesRes, instructor] = await Promise.all([
+    supabase
+      .from("vehicles")
+      .select("id, code, registration_no, model_name, vehicle_kind, status")
+      .order("code", { ascending: true }),
+    getInstructorProfile(user.id),
+  ]);
+  if (vehiclesRes.error) throw dbError(vehiclesRes.error);
+  const data = vehiclesRes.data;
 
   const assignedToday = new Set();
-  const instructor = await getInstructorProfile(user.id);
   if (instructor) {
     const today = getIstDayRange();
     const { data: lessons } = await supabase
@@ -998,25 +1005,28 @@ export async function getInstructorPayroll(user) {
   const month = getIstMonthRange();
   const hourlyRate = Number(instructor.hourly_rate || 0);
 
-  // Live estimate for the running month from completed lessons (what payroll will use).
-  const { data: completed, error: completedErr } = await supabase
-    .from("lessons")
-    .select("duration_mins")
-    .eq("instructor_id", instructor.id)
-    .eq("status", "COMPLETED")
-    .gte("start_time", month.start.toISOString())
-    .lt("start_time", month.end.toISOString());
-  if (completedErr) throw dbError(completedErr);
+  // Fetch running-month completed lessons and saved payroll history in parallel.
+  const [completedRes, recordsRes] = await Promise.all([
+    supabase
+      .from("lessons")
+      .select("duration_mins")
+      .eq("instructor_id", instructor.id)
+      .eq("status", "COMPLETED")
+      .gte("start_time", month.start.toISOString())
+      .lt("start_time", month.end.toISOString()),
+    supabase
+      .from("instructor_payroll")
+      .select("id, period_month, total_lessons, total_hours, hourly_rate, gross_pay, deductions, net_pay, status, paid_at")
+      .eq("instructor_id", instructor.id)
+      .order("period_month", { ascending: false }),
+  ]);
+  if (completedRes.error) throw dbError(completedRes.error);
+  if (recordsRes.error) throw dbError(recordsRes.error);
 
-  const totalMinutes = (completed || []).reduce((sum, r) => sum + (Number(r.duration_mins) || 0), 0);
+  const completed = completedRes.data || [];
+  const totalMinutes = completed.reduce((sum, r) => sum + (Number(r.duration_mins) || 0), 0);
   const totalHours = Number((totalMinutes / 60).toFixed(2));
-
-  const { data: records, error } = await supabase
-    .from("instructor_payroll")
-    .select("id, period_month, total_lessons, total_hours, hourly_rate, gross_pay, deductions, net_pay, status, paid_at")
-    .eq("instructor_id", instructor.id)
-    .order("period_month", { ascending: false });
-  if (error) throw dbError(error);
+  const records = recordsRes.data || [];
 
   return {
     hourly_rate: hourlyRate,
