@@ -1,6 +1,7 @@
 // Nandana (Owner / Admin Portal) — Supabase queries & business logic.
 import { supabase } from "../../config/supabase.js";
 import { AppError } from "../../utils/response.js";
+import { wsManager } from "../../utils/websocket.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -231,5 +232,836 @@ export async function verifyLearnerKyc(learnerId, kycVerified) {
     category: "GENERAL",
   });
 
+  return data;
+}
+
+function intervalsOverlap(startA, endA, startB, endB) {
+  return new Date(startA).getTime() < new Date(endB).getTime() &&
+    new Date(endA).getTime() > new Date(startB).getTime();
+}
+
+export async function listVehicles() {
+  const nowIso = new Date().toISOString();
+  const { expiryCutoffStr } = getIstDateContext();
+
+  const [vehiclesRes, logsRes, upcomingRes] = await Promise.all([
+    supabase
+      .from("vehicles")
+      .select(
+        "id, code, registration_no, model_name, vehicle_kind, is_dual_control, status, odometer_km, insurance_expiry, puc_expiry, next_service_due, rc_doc_url, insurance_doc_url, puc_doc_url, created_at, updated_at"
+      )
+      .order("code", { ascending: true }),
+    supabase
+      .from("vehicle_logs")
+      .select("id, vehicle_id, log_kind, amount, is_resolved, occurred_at, description")
+      .order("occurred_at", { ascending: false }),
+    supabase
+      .from("lessons")
+      .select("id, vehicle_id, start_time, end_time, status")
+      .in("status", ["SCHEDULED", "IN_PROGRESS"])
+      .gte("end_time", nowIso),
+  ]);
+
+  if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
+  if (logsRes.error) throw new AppError(500, logsRes.error.message, "DB_ERROR");
+  if (upcomingRes.error) throw new AppError(500, upcomingRes.error.message, "DB_ERROR");
+
+  const logsByVehicle = new Map();
+  for (const log of logsRes.data || []) {
+    if (!logsByVehicle.has(log.vehicle_id)) logsByVehicle.set(log.vehicle_id, []);
+    logsByVehicle.get(log.vehicle_id).push(log);
+  }
+
+  const upcomingCountByVehicle = new Map();
+  for (const lesson of upcomingRes.data || []) {
+    upcomingCountByVehicle.set(
+      lesson.vehicle_id,
+      (upcomingCountByVehicle.get(lesson.vehicle_id) || 0) + 1
+    );
+  }
+
+  const vehicles = (vehiclesRes.data || []).map((v) => {
+    const vLogs = logsByVehicle.get(v.id) || [];
+    const breakdownCount = vLogs.filter((l) => l.log_kind === "BREAKDOWN").length;
+    const fuelCost = vLogs
+      .filter((l) => l.log_kind === "FUEL")
+      .reduce((sum, l) => sum + Number(l.amount || 0), 0);
+    const maintenanceCost = vLogs
+      .filter((l) => l.log_kind === "SERVICE" || l.log_kind === "REPAIR" || l.log_kind === "BREAKDOWN")
+      .reduce((sum, l) => sum + Number(l.amount || 0), 0);
+
+    const docAlerts = [];
+    if (v.insurance_expiry <= expiryCutoffStr) docAlerts.push("INSURANCE");
+    if (v.puc_expiry <= expiryCutoffStr) docAlerts.push("PUC");
+    if (v.next_service_due <= expiryCutoffStr) docAlerts.push("SERVICE");
+
+    return {
+      ...v,
+      breakdown_count: breakdownCount,
+      fuel_cost_inr: Number(fuelCost.toFixed(2)),
+      maintenance_cost_inr: Number(maintenanceCost.toFixed(2)),
+      total_cost_inr: Number((fuelCost + maintenanceCost).toFixed(2)),
+      upcoming_lessons_count: upcomingCountByVehicle.get(v.id) || 0,
+      doc_alerts: docAlerts,
+      recent_logs: vLogs.slice(0, 3),
+    };
+  });
+
+  const breakdownLeaderboard = [...vehicles]
+    .filter((v) => v.breakdown_count > 0 || v.status === "BREAKDOWN")
+    .sort((a, b) => b.breakdown_count - a.breakdown_count || b.maintenance_cost_inr - a.maintenance_cost_inr)
+    .slice(0, 5)
+    .map((v) => ({
+      id: v.id,
+      code: v.code,
+      model_name: v.model_name,
+      status: v.status,
+      breakdown_count: v.breakdown_count,
+      maintenance_cost_inr: v.maintenance_cost_inr,
+    }));
+
+  const summary = {
+    total_vehicles: vehicles.length,
+    available_count: vehicles.filter((v) => v.status === "AVAILABLE").length,
+    maintenance_count: vehicles.filter((v) => v.status === "MAINTENANCE").length,
+    breakdown_count: vehicles.filter((v) => v.status === "BREAKDOWN").length,
+    doc_alerts_count: vehicles.filter((v) => v.doc_alerts.length > 0).length,
+  };
+
+  return { vehicles, breakdown_leaderboard: breakdownLeaderboard, summary };
+}
+
+export async function createVehicle(payload) {
+  const { data, error } = await supabase
+    .from("vehicles")
+    .insert({
+      code: payload.code.trim().toUpperCase(),
+      registration_no: payload.registration_no.trim().toUpperCase(),
+      model_name: payload.model_name.trim(),
+      vehicle_kind: payload.vehicle_kind,
+      is_dual_control: payload.is_dual_control,
+      status: payload.status || "AVAILABLE",
+      odometer_km: payload.odometer_km ?? 0,
+      insurance_expiry: payload.insurance_expiry,
+      puc_expiry: payload.puc_expiry,
+      next_service_due: payload.next_service_due,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError(409, "Vehicle code or registration number already exists", "CONFLICT");
+    }
+    throw new AppError(500, error.message, "DB_ERROR");
+  }
+  return data;
+}
+
+export async function updateVehicle(vehicleId, updates) {
+  const { data, error } = await supabase
+    .from("vehicles")
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq("id", vehicleId)
+    .select()
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError(409, "Registration number or code already exists", "CONFLICT");
+    }
+    throw new AppError(500, error.message, "DB_ERROR");
+  }
+  if (!data) throw new AppError(404, "Vehicle not found", "NOT_FOUND");
+
+  if (updates.status === "BREAKDOWN") {
+    wsManager.broadcastEvent(
+      "vehicle.breakdown",
+      { vehicle_id: data.id, code: data.code, registration_no: data.registration_no },
+      { targetRoles: ["ADMIN", "STAFF", "INSTRUCTOR"] }
+    );
+  }
+
+  return data;
+}
+
+export async function addVehicleLog(vehicleId, reportedByUserId, payload) {
+  const { data: vehicle, error: vErr } = await supabase
+    .from("vehicles")
+    .select("id, code, registration_no, odometer_km")
+    .eq("id", vehicleId)
+    .maybeSingle();
+
+  if (vErr) throw new AppError(500, vErr.message, "DB_ERROR");
+  if (!vehicle) throw new AppError(404, "Vehicle not found", "NOT_FOUND");
+
+  const isBreakdown = payload.log_kind === "BREAKDOWN";
+
+  const { data: log, error: logErr } = await supabase
+    .from("vehicle_logs")
+    .insert({
+      vehicle_id: vehicleId,
+      reported_by_user_id: reportedByUserId,
+      log_kind: payload.log_kind,
+      amount: payload.amount ?? 0,
+      odometer_km: payload.odometer_km ?? null,
+      location: payload.location || null,
+      description: payload.description.trim(),
+      is_resolved: !isBreakdown,
+    })
+    .select()
+    .single();
+
+  if (logErr) throw new AppError(500, logErr.message, "DB_ERROR");
+
+  const vehiclePatch = {};
+  if (isBreakdown) vehiclePatch.status = "BREAKDOWN";
+  if (typeof payload.odometer_km === "number" && payload.odometer_km > (vehicle.odometer_km || 0)) {
+    vehiclePatch.odometer_km = payload.odometer_km;
+  }
+
+  if (Object.keys(vehiclePatch).length > 0) {
+    vehiclePatch.updated_at = new Date().toISOString();
+    await supabase.from("vehicles").update(vehiclePatch).eq("id", vehicleId);
+  }
+
+  if (isBreakdown) {
+    wsManager.broadcastEvent(
+      "vehicle.breakdown",
+      {
+        vehicle_id: vehicle.id,
+        code: vehicle.code,
+        registration_no: vehicle.registration_no,
+        location: payload.location || null,
+      },
+      { targetRoles: ["ADMIN", "STAFF", "INSTRUCTOR"] }
+    );
+  }
+
+  return log;
+}
+
+export async function reassignBreakdownLessons(vehicleId, replacementVehicleId = null) {
+  const nowIso = new Date().toISOString();
+
+  const { data: brokenVehicle, error: bvErr } = await supabase
+    .from("vehicles")
+    .select("id, code, model_name, vehicle_kind, status")
+    .eq("id", vehicleId)
+    .maybeSingle();
+
+  if (bvErr) throw new AppError(500, bvErr.message, "DB_ERROR");
+  if (!brokenVehicle) throw new AppError(404, "Vehicle not found", "NOT_FOUND");
+
+  const { data: affectedLessons, error: lessonErr } = await supabase
+    .from("lessons")
+    .select(
+      "id, start_time, end_time, status, learner_id, instructor_id, learner:learners(user_id, user:users!learners_user_id_fkey(full_name)), instructor:instructors(user_id, user:users(full_name))"
+    )
+    .eq("vehicle_id", vehicleId)
+    .in("status", ["SCHEDULED", "IN_PROGRESS"])
+    .gte("end_time", nowIso)
+    .order("start_time", { ascending: true });
+
+  if (lessonErr) throw new AppError(500, lessonErr.message, "DB_ERROR");
+  if (!affectedLessons || affectedLessons.length === 0) {
+    return {
+      broken_vehicle_code: brokenVehicle.code,
+      reassigned_count: 0,
+      unassigned_count: 0,
+      reassigned: [],
+      unassigned: [],
+    };
+  }
+
+  let candidateQuery = supabase
+    .from("vehicles")
+    .select("id, code, model_name, vehicle_kind, status")
+    .eq("vehicle_kind", brokenVehicle.vehicle_kind)
+    .eq("status", "AVAILABLE")
+    .neq("id", vehicleId)
+    .order("code", { ascending: true });
+
+  if (replacementVehicleId) {
+    candidateQuery = candidateQuery.eq("id", replacementVehicleId);
+  }
+
+  const { data: candidates, error: candErr } = await candidateQuery;
+  if (candErr) throw new AppError(500, candErr.message, "DB_ERROR");
+  if (!candidates || candidates.length === 0) {
+    throw new AppError(
+      409,
+      replacementVehicleId
+        ? "Selected replacement vehicle is unavailable or wrong vehicle type."
+        : `No available replacement ${brokenVehicle.vehicle_kind.toLowerCase()} found.`,
+      "NO_REPLACEMENT_VEHICLE"
+    );
+  }
+
+  const candidateIds = candidates.map((c) => c.id);
+  const { data: busyLessons, error: busyErr } = await supabase
+    .from("lessons")
+    .select("id, vehicle_id, start_time, end_time")
+    .in("vehicle_id", candidateIds)
+    .in("status", ["SCHEDULED", "IN_PROGRESS"])
+    .gte("end_time", nowIso);
+
+  if (busyErr) throw new AppError(500, busyErr.message, "DB_ERROR");
+
+  // Local schedule map updated after each swap so we don't double-book within the same batch
+  const scheduleByVehicle = new Map();
+  for (const cid of candidateIds) scheduleByVehicle.set(cid, []);
+  for (const b of busyLessons || []) {
+    scheduleByVehicle.get(b.vehicle_id)?.push({ start_time: b.start_time, end_time: b.end_time });
+  }
+
+  const reassigned = [];
+  const unassigned = [];
+  const notificationsToInsert = [];
+  const targetUserIds = new Set();
+
+  for (const lesson of affectedLessons) {
+    const freeVehicle = candidates.find((cand) => {
+      const slots = scheduleByVehicle.get(cand.id) || [];
+      return !slots.some((slot) =>
+        intervalsOverlap(lesson.start_time, lesson.end_time, slot.start_time, slot.end_time)
+      );
+    });
+
+    if (!freeVehicle) {
+      unassigned.push({
+        lesson_id: lesson.id,
+        start_time: lesson.start_time,
+        end_time: lesson.end_time,
+        learner_name: lesson.learner?.user?.full_name || "Learner",
+        reason: "No conflict-free vehicle available for this slot",
+      });
+      continue;
+    }
+
+    const { error: updErr } = await supabase
+      .from("lessons")
+      .update({ vehicle_id: freeVehicle.id, updated_at: new Date().toISOString() })
+      .eq("id", lesson.id);
+
+    if (updErr) {
+      unassigned.push({
+        lesson_id: lesson.id,
+        start_time: lesson.start_time,
+        end_time: lesson.end_time,
+        learner_name: lesson.learner?.user?.full_name || "Learner",
+        reason:
+          updErr.code === "23P01"
+            ? "Database prevented overlapping vehicle assignment"
+            : updErr.message,
+      });
+      continue;
+    }
+
+    scheduleByVehicle.get(freeVehicle.id)?.push({
+      start_time: lesson.start_time,
+      end_time: lesson.end_time,
+    });
+
+    reassigned.push({
+      lesson_id: lesson.id,
+      start_time: lesson.start_time,
+      end_time: lesson.end_time,
+      learner_name: lesson.learner?.user?.full_name || "Learner",
+      instructor_name: lesson.instructor?.user?.full_name || "Instructor",
+      from_vehicle_code: brokenVehicle.code,
+      to_vehicle_code: freeVehicle.code,
+    });
+
+    if (lesson.learner?.user_id) {
+      targetUserIds.add(lesson.learner.user_id);
+      notificationsToInsert.push({
+        user_id: lesson.learner.user_id,
+        title: `Vehicle Changed: ${brokenVehicle.code} → ${freeVehicle.code}`,
+        message: `Due to a breakdown, your lesson has been moved to ${freeVehicle.code} (${freeVehicle.model_name}).`,
+        category: "BREAKDOWN",
+      });
+    }
+    if (lesson.instructor?.user_id) {
+      targetUserIds.add(lesson.instructor.user_id);
+      notificationsToInsert.push({
+        user_id: lesson.instructor.user_id,
+        title: `Vehicle Reassigned: ${freeVehicle.code}`,
+        message: `Your upcoming lesson was moved from ${brokenVehicle.code} to ${freeVehicle.code}.`,
+        category: "BREAKDOWN",
+      });
+    }
+  }
+
+  if (notificationsToInsert.length > 0) {
+    await supabase.from("notifications").insert(notificationsToInsert);
+  }
+
+  if (reassigned.length > 0) {
+    wsManager.broadcastEvent(
+      "vehicle.reassigned",
+      {
+        broken_vehicle_id: brokenVehicle.id,
+        broken_vehicle_code: brokenVehicle.code,
+        reassigned_count: reassigned.length,
+      },
+      {
+        targetRoles: ["ADMIN", "STAFF", "INSTRUCTOR"],
+        targetUserIds: Array.from(targetUserIds),
+      }
+    );
+  }
+
+  return {
+    broken_vehicle_code: brokenVehicle.code,
+    reassigned_count: reassigned.length,
+    unassigned_count: unassigned.length,
+    reassigned,
+    unassigned,
+  };
+}
+
+export async function traceTrafficFine(payload) {
+  const incidentIso = new Date(payload.incident_time).toISOString();
+
+  const { data: vehicle, error: vErr } = await supabase
+    .from("vehicles")
+    .select("id, code, registration_no, model_name")
+    .eq("id", payload.vehicle_id)
+    .maybeSingle();
+
+  if (vErr) throw new AppError(500, vErr.message, "DB_ERROR");
+  if (!vehicle) throw new AppError(404, "Vehicle not found", "NOT_FOUND");
+
+  const { data: lesson, error: lErr } = await supabase
+    .from("lessons")
+    .select(
+      "id, lesson_kind, status, start_time, end_time, learner:learners(id, user:users!learners_user_id_fkey(full_name, phone)), instructor:instructors(id, user:users(full_name, phone))"
+    )
+    .eq("vehicle_id", payload.vehicle_id)
+    .not("status", "in", "(CANCELLED,LATE_CANCELLED)")
+    .lte("start_time", incidentIso)
+    .gte("end_time", incidentIso)
+    .order("start_time", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (lErr) throw new AppError(500, lErr.message, "DB_ERROR");
+
+  let savedFine = null;
+  if (payload.save_fine) {
+    const { data: fineRow, error: fErr } = await supabase
+      .from("traffic_fines")
+      .insert({
+        vehicle_id: payload.vehicle_id,
+        challan_no: payload.challan_no.trim().toUpperCase(),
+        incident_time: incidentIso,
+        location: payload.location || null,
+        violation_type: payload.violation_type.trim(),
+        amount: payload.amount,
+        traced_lesson_id: lesson?.id || null,
+        traced_instructor_id: lesson?.instructor?.id || null,
+      })
+      .select()
+      .single();
+
+    if (fErr) {
+      if (fErr.code === "23505") {
+        throw new AppError(409, "Challan number already recorded", "CONFLICT");
+      }
+      throw new AppError(500, fErr.message, "DB_ERROR");
+    }
+    savedFine = fineRow;
+  }
+
+  return {
+    matched: Boolean(lesson),
+    vehicle,
+    incident_time: incidentIso,
+    lesson: lesson
+      ? {
+          id: lesson.id,
+          lesson_kind: lesson.lesson_kind,
+          status: lesson.status,
+          start_time: lesson.start_time,
+          end_time: lesson.end_time,
+          instructor_name: lesson.instructor?.user?.full_name || "Unknown instructor",
+          instructor_phone: lesson.instructor?.user?.phone || null,
+          learner_name: lesson.learner?.user?.full_name || "Unknown learner",
+          learner_phone: lesson.learner?.user?.phone || null,
+        }
+      : null,
+    saved_fine: savedFine,
+  };
+}
+
+function assertWithinOperatingHoursIst(startIso, endIso) {
+  const startMs = new Date(startIso).getTime();
+  const endMs = new Date(endIso).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    throw new AppError(400, "Lesson end time must be after start time", "INVALID_TIME_RANGE");
+  }
+
+  const startIst = new Date(startMs + IST_OFFSET_MS);
+  const endIst = new Date(endMs + IST_OFFSET_MS);
+  const sameDay =
+    startIst.getUTCFullYear() === endIst.getUTCFullYear() &&
+    startIst.getUTCMonth() === endIst.getUTCMonth() &&
+    startIst.getUTCDate() === endIst.getUTCDate();
+
+  const startMins = startIst.getUTCHours() * 60 + startIst.getUTCMinutes();
+  const endMins = endIst.getUTCHours() * 60 + endIst.getUTCMinutes();
+
+  if (!sameDay || startMins < 6 * 60 || endMins > 20 * 60) {
+    throw new AppError(
+      400,
+      "Lessons must stay within operating hours (06:00–20:00 IST) on a single day",
+      "OUTSIDE_OPERATING_HOURS"
+    );
+  }
+
+  return Math.round((endMs - startMs) / (60 * 1000));
+}
+
+async function assertInstructorAndVehicleCompatible(instructorId, vehicleId) {
+  const [instRes, vehRes] = await Promise.all([
+    supabase
+      .from("instructors")
+      .select("id, user_id, shift, can_teach_car, can_teach_scooter, is_on_leave, user:users(full_name)")
+      .eq("id", instructorId)
+      .maybeSingle(),
+    supabase
+      .from("vehicles")
+      .select("id, code, model_name, vehicle_kind, status")
+      .eq("id", vehicleId)
+      .maybeSingle(),
+  ]);
+
+  if (instRes.error) throw new AppError(500, instRes.error.message, "DB_ERROR");
+  if (vehRes.error) throw new AppError(500, vehRes.error.message, "DB_ERROR");
+  if (!instRes.data) throw new AppError(404, "Instructor not found", "NOT_FOUND");
+  if (!vehRes.data) throw new AppError(404, "Vehicle not found", "NOT_FOUND");
+
+  if (instRes.data.is_on_leave) {
+    throw new AppError(
+      409,
+      `${instRes.data.user?.full_name || "Instructor"} is marked ON LEAVE.`,
+      "INSTRUCTOR_ON_LEAVE"
+    );
+  }
+
+  if (vehRes.data.status === "MAINTENANCE" || vehRes.data.status === "BREAKDOWN") {
+    throw new AppError(
+      409,
+      `${vehRes.data.code} is currently in ${vehRes.data.status} and cannot be assigned.`,
+      "VEHICLE_UNAVAILABLE"
+    );
+  }
+
+  if (vehRes.data.vehicle_kind === "CAR" && !instRes.data.can_teach_car) {
+    throw new AppError(409, "Selected instructor is not assigned to teach cars.", "INCOMPATIBLE_SKILL");
+  }
+  if (vehRes.data.vehicle_kind === "SCOOTER" && !instRes.data.can_teach_scooter) {
+    throw new AppError(409, "Selected instructor is not assigned to teach scooters.", "INCOMPATIBLE_SKILL");
+  }
+
+  return { instructor: instRes.data, vehicle: vehRes.data };
+}
+
+export async function getAdminTimetable({
+  start = null,
+  end = null,
+  instructorId = null,
+  vehicleId = null,
+  status = null,
+} = {}) {
+  let lessonsQuery = supabase
+    .from("lessons")
+    .select(
+      "id, enrollment_id, learner_id, instructor_id, vehicle_id, lesson_kind, status, start_time, end_time, duration_mins, pickup_required, learner:learners(id, user:users!learners_user_id_fkey(full_name, phone)), instructor:instructors(id, user:users(full_name)), vehicle:vehicles(id, code, model_name, vehicle_kind, status)"
+    )
+    .order("start_time", { ascending: true });
+
+  if (start) lessonsQuery = lessonsQuery.gte("end_time", new Date(start).toISOString());
+  if (end) lessonsQuery = lessonsQuery.lte("start_time", new Date(end).toISOString());
+  if (instructorId) lessonsQuery = lessonsQuery.eq("instructor_id", instructorId);
+  if (vehicleId) lessonsQuery = lessonsQuery.eq("vehicle_id", vehicleId);
+  if (status) lessonsQuery = lessonsQuery.eq("status", status);
+
+  const [lessonsRes, instructorsRes, vehiclesRes, learnersRes] = await Promise.all([
+    lessonsQuery,
+    supabase
+      .from("instructors")
+      .select("id, shift, can_teach_car, can_teach_scooter, is_on_leave, leave_note, user:users(full_name, phone)")
+      .eq("staff_kind", "INSTRUCTOR")
+      .order("shift", { ascending: true }),
+    supabase
+      .from("vehicles")
+      .select("id, code, model_name, vehicle_kind, status")
+      .order("code", { ascending: true }),
+    supabase
+      .from("learners")
+      .select("id, user:users!learners_user_id_fkey(full_name, phone)")
+      .order("created_at", { ascending: false }),
+  ]);
+
+  if (lessonsRes.error) throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
+  if (instructorsRes.error) throw new AppError(500, instructorsRes.error.message, "DB_ERROR");
+  if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
+  if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
+
+  const lessons = (lessonsRes.data || []).map((l) => ({
+    id: l.id,
+    enrollment_id: l.enrollment_id,
+    learner_id: l.learner_id,
+    learner_name: l.learner?.user?.full_name || "Learner",
+    instructor_id: l.instructor_id,
+    instructor_name: l.instructor?.user?.full_name || "Instructor",
+    vehicle_id: l.vehicle_id,
+    vehicle_code: l.vehicle?.code || "Vehicle",
+    vehicle_kind: l.vehicle?.vehicle_kind || "CAR",
+    lesson_kind: l.lesson_kind,
+    status: l.status,
+    start_time: l.start_time,
+    end_time: l.end_time,
+    duration_mins: l.duration_mins,
+    pickup_required: l.pickup_required,
+  }));
+
+  const instructors = (instructorsRes.data || []).map((i) => ({
+    id: i.id,
+    full_name: i.user?.full_name || "Instructor",
+    phone: i.user?.phone || null,
+    shift: i.shift,
+    can_teach_car: i.can_teach_car,
+    can_teach_scooter: i.can_teach_scooter,
+    is_on_leave: i.is_on_leave,
+    leave_note: i.leave_note,
+  }));
+
+  const learners = (learnersRes.data || []).map((l) => ({
+    id: l.id,
+    full_name: l.user?.full_name || "Learner",
+    phone: l.user?.phone || null,
+  }));
+
+  return {
+    lessons,
+    instructors,
+    vehicles: vehiclesRes.data || [],
+    learners,
+  };
+}
+
+export async function createAdminLesson(payload) {
+  const startIso = new Date(payload.start_time).toISOString();
+  const endIso = new Date(payload.end_time).toISOString();
+  const durationMins = assertWithinOperatingHoursIst(startIso, endIso);
+
+  const { data: learner, error: lrErr } = await supabase
+    .from("learners")
+    .select("id, user_id")
+    .eq("id", payload.learner_id)
+    .maybeSingle();
+
+  if (lrErr) throw new AppError(500, lrErr.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner not found", "NOT_FOUND");
+
+  await assertInstructorAndVehicleCompatible(payload.instructor_id, payload.vehicle_id);
+
+  const { data: lesson, error } = await supabase
+    .from("lessons")
+    .insert({
+      learner_id: payload.learner_id,
+      instructor_id: payload.instructor_id,
+      vehicle_id: payload.vehicle_id,
+      lesson_kind: payload.lesson_kind || "REGULAR",
+      status: "SCHEDULED",
+      start_time: startIso,
+      end_time: endIso,
+      duration_mins: durationMins,
+      pickup_required: payload.pickup_required ?? false,
+      pickup_address: payload.pickup_address || null,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23P01") {
+      throw new AppError(
+        409,
+        "Scheduling conflict: instructor or vehicle is already booked for this time slot.",
+        "SLOT_CONFLICT"
+      );
+    }
+    throw new AppError(500, error.message, "DB_ERROR");
+  }
+
+  wsManager.broadcastEvent("lesson.booked", { lesson_id: lesson.id });
+  return lesson;
+}
+
+export async function reassignAdminLesson(lessonId, payload) {
+  const { data: existing, error: exErr } = await supabase
+    .from("lessons")
+    .select("id, instructor_id, vehicle_id, start_time, end_time, status")
+    .eq("id", lessonId)
+    .maybeSingle();
+
+  if (exErr) throw new AppError(500, exErr.message, "DB_ERROR");
+  if (!existing) throw new AppError(404, "Lesson not found", "NOT_FOUND");
+
+  const nextInstructorId = payload.instructor_id || existing.instructor_id;
+  const nextVehicleId = payload.vehicle_id || existing.vehicle_id;
+  const nextStartIso = payload.start_time
+    ? new Date(payload.start_time).toISOString()
+    : existing.start_time;
+  const nextEndIso = payload.end_time
+    ? new Date(payload.end_time).toISOString()
+    : existing.end_time;
+  const nextStatus = payload.status || existing.status;
+
+  const durationMins = assertWithinOperatingHoursIst(nextStartIso, nextEndIso);
+
+  if (nextStatus === "SCHEDULED" || nextStatus === "IN_PROGRESS") {
+    await assertInstructorAndVehicleCompatible(nextInstructorId, nextVehicleId);
+  }
+
+  const { data: updated, error } = await supabase
+    .from("lessons")
+    .update({
+      instructor_id: nextInstructorId,
+      vehicle_id: nextVehicleId,
+      start_time: nextStartIso,
+      end_time: nextEndIso,
+      duration_mins: durationMins,
+      status: nextStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", lessonId)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23P01") {
+      throw new AppError(
+        409,
+        "Scheduling conflict: instructor or vehicle is already booked for this time slot.",
+        "SLOT_CONFLICT"
+      );
+    }
+    throw new AppError(500, error.message, "DB_ERROR");
+  }
+
+  wsManager.broadcastEvent("lesson.rescheduled", { lesson_id: updated.id });
+  return updated;
+}
+
+export async function toggleInstructorLeave(instructorId, { isOnLeave, leaveNote = null }) {
+  const { data, error } = await supabase
+    .from("instructors")
+    .update({
+      is_on_leave: isOnLeave,
+      leave_note: isOnLeave ? leaveNote || null : null,
+    })
+    .eq("id", instructorId)
+    .select("id, is_on_leave, leave_note")
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!data) throw new AppError(404, "Instructor not found", "NOT_FOUND");
+  return data;
+}
+
+export async function listEnquiries({ status = "all", source = "all", search = "" } = {}) {
+  let query = supabase
+    .from("enquiries")
+    .select(
+      "id, full_name, phone, email, source, vehicle_kind, has_existing_ll, preferred_time_slot, needs_pickup, prefers_female_instructor, wants_trial_first, status, follow_up_date, notes, assigned_staff_id, converted_learner_id, created_at, updated_at, course:courses(id, name, code), assigned_staff:users(id, full_name)"
+    )
+    .order("created_at", { ascending: false });
+
+  if (status && status !== "all") query = query.eq("status", status);
+  if (source && source !== "all") query = query.eq("source", source);
+
+  const [enqRes, allCountsRes, staffRes] = await Promise.all([
+    query,
+    supabase.from("enquiries").select("status"),
+    supabase
+      .from("users")
+      .select("id, full_name, role")
+      .in("role", ["ADMIN", "STAFF"])
+      .eq("is_active", true)
+      .order("full_name", { ascending: true }),
+  ]);
+
+  if (enqRes.error) throw new AppError(500, enqRes.error.message, "DB_ERROR");
+  if (allCountsRes.error) throw new AppError(500, allCountsRes.error.message, "DB_ERROR");
+  if (staffRes.error) throw new AppError(500, staffRes.error.message, "DB_ERROR");
+
+  const term = search.trim().toLowerCase();
+  const enquiries = (enqRes.data || [])
+    .map((e) => ({
+      id: e.id,
+      full_name: e.full_name,
+      phone: e.phone,
+      email: e.email,
+      source: e.source,
+      course_name: e.course?.name || "Undecided",
+      vehicle_kind: e.vehicle_kind,
+      preferred_time_slot: e.preferred_time_slot,
+      needs_pickup: e.needs_pickup,
+      prefers_female_instructor: e.prefers_female_instructor,
+      wants_trial_first: e.wants_trial_first,
+      status: e.status,
+      follow_up_date: e.follow_up_date,
+      notes: e.notes,
+      assigned_staff_id: e.assigned_staff_id,
+      assigned_staff_name: e.assigned_staff?.full_name || null,
+      converted_learner_id: e.converted_learner_id,
+      created_at: e.created_at,
+    }))
+    .filter((e) => {
+      if (!term) return true;
+      return (
+        e.full_name.toLowerCase().includes(term) ||
+        e.phone.toLowerCase().includes(term) ||
+        (e.email || "").toLowerCase().includes(term)
+      );
+    });
+
+  const allStatuses = allCountsRes.data || [];
+  const total = allStatuses.length;
+  const convertedCount = allStatuses.filter((r) => r.status === "CONVERTED").length;
+  const trialsCount = allStatuses.filter(
+    (r) => r.status === "TRIAL_BOOKED" || r.status === "TRIAL_DONE"
+  ).length;
+  const followUpCount = allStatuses.filter((r) => r.status === "FOLLOW_UP").length;
+  const newCount = allStatuses.filter((r) => r.status === "NEW").length;
+
+  return {
+    enquiries,
+    staff_options: staffRes.data || [],
+    summary: {
+      total,
+      new_count: newCount,
+      trials_count: trialsCount,
+      follow_up_count: followUpCount,
+      converted_count: convertedCount,
+      conversion_rate_pct: total === 0 ? 0 : Number(((convertedCount / total) * 100).toFixed(1)),
+    },
+  };
+}
+
+export async function updateEnquiry(enquiryId, updates) {
+  const { data, error } = await supabase
+    .from("enquiries")
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq("id", enquiryId)
+    .select()
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!data) throw new AppError(404, "Enquiry not found", "NOT_FOUND");
   return data;
 }

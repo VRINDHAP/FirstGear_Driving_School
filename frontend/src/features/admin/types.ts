@@ -142,3 +142,268 @@ export interface VerifyKycResponse {
   kyc_verified: boolean;
   updated_at: string;
 }
+
+export type VehicleKind = "CAR" | "SCOOTER";
+export type VehicleStatus = "AVAILABLE" | "IN_LESSON" | "MAINTENANCE" | "BREAKDOWN";
+export type VehicleLogKind = "FUEL" | "SERVICE" | "REPAIR" | "BREAKDOWN";
+
+export interface AdminVehicleLog {
+  id: string;
+  vehicle_id: string;
+  log_kind: VehicleLogKind;
+  amount: number;
+  is_resolved: boolean;
+  occurred_at: string;
+  description: string;
+}
+
+export interface AdminVehicleItem {
+  id: string;
+  code: string;
+  registration_no: string;
+  model_name: string;
+  vehicle_kind: VehicleKind;
+  is_dual_control: boolean;
+  status: VehicleStatus;
+  odometer_km: number;
+  insurance_expiry: string;
+  puc_expiry: string;
+  next_service_due: string;
+  breakdown_count: number;
+  fuel_cost_inr: number;
+  maintenance_cost_inr: number;
+  total_cost_inr: number;
+  upcoming_lessons_count: number;
+  doc_alerts: ("INSURANCE" | "PUC" | "SERVICE")[];
+  recent_logs: AdminVehicleLog[];
+}
+
+export interface BreakdownLeaderboardItem {
+  id: string;
+  code: string;
+  model_name: string;
+  status: VehicleStatus;
+  breakdown_count: number;
+  maintenance_cost_inr: number;
+}
+
+export interface AdminVehiclesResponse {
+  vehicles: AdminVehicleItem[];
+  breakdown_leaderboard: BreakdownLeaderboardItem[];
+  summary: {
+    total_vehicles: number;
+    available_count: number;
+    maintenance_count: number;
+    breakdown_count: number;
+    doc_alerts_count: number;
+  };
+}
+
+export interface CreateVehicleLogPayload {
+  log_kind: VehicleLogKind;
+  amount: number;
+  odometer_km?: number;
+  location?: string;
+  description: string;
+}
+
+export interface ReassignBreakdownResult {
+  broken_vehicle_code: string;
+  reassigned_count: number;
+  unassigned_count: number;
+  reassigned: {
+    lesson_id: string;
+    start_time: string;
+    end_time: string;
+    learner_name: string;
+    instructor_name: string;
+    from_vehicle_code: string;
+    to_vehicle_code: string;
+  }[];
+  unassigned: {
+    lesson_id: string;
+    start_time: string;
+    end_time: string;
+    learner_name: string;
+    reason: string;
+  }[];
+}
+
+export interface TraceTrafficFinePayload {
+  vehicle_id: string;
+  incident_time: string;
+  save_fine: boolean;
+  challan_no?: string;
+  location?: string;
+  violation_type?: string;
+  amount?: number;
+}
+
+export interface TraceTrafficFineResponse {
+  matched: boolean;
+  vehicle: {
+    id: string;
+    code: string;
+    registration_no: string;
+    model_name: string;
+  };
+  incident_time: string;
+  lesson: {
+    id: string;
+    lesson_kind: string;
+    status: string;
+    start_time: string;
+    end_time: string;
+    instructor_name: string;
+    instructor_phone: string | null;
+    learner_name: string;
+    learner_phone: string | null;
+  } | null;
+  saved_fine: {
+    id: string;
+    challan_no: string;
+    amount: number;
+  } | null;
+}
+
+export type LessonStatus =
+  | "SCHEDULED"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "CANCELLED"
+  | "LATE_CANCELLED"
+  | "NO_SHOW";
+
+export type LessonKind =
+  | "REGULAR"
+  | "TRIAL"
+  | "SIMULATOR"
+  | "THEORY"
+  | "EXTRA"
+  | "REFRESHER"
+  | "RTO_TEST";
+
+export interface AdminTimetableLesson {
+  id: string;
+  enrollment_id: string | null;
+  learner_id: string;
+  learner_name: string;
+  instructor_id: string;
+  instructor_name: string;
+  vehicle_id: string;
+  vehicle_code: string;
+  vehicle_kind: VehicleKind;
+  lesson_kind: LessonKind;
+  status: LessonStatus;
+  start_time: string;
+  end_time: string;
+  duration_mins: number;
+  pickup_required: boolean;
+}
+
+export interface AdminInstructorOption {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  shift: "MORNING" | "EVENING" | "FULL_DAY";
+  can_teach_car: boolean;
+  can_teach_scooter: boolean;
+  is_on_leave: boolean;
+  leave_note: string | null;
+}
+
+export interface AdminVehicleOption {
+  id: string;
+  code: string;
+  model_name: string;
+  vehicle_kind: VehicleKind;
+  status: VehicleStatus;
+}
+
+export interface AdminLearnerOption {
+  id: string;
+  full_name: string;
+  phone: string | null;
+}
+
+export interface AdminTimetableResponse {
+  lessons: AdminTimetableLesson[];
+  instructors: AdminInstructorOption[];
+  vehicles: AdminVehicleOption[];
+  learners: AdminLearnerOption[];
+}
+
+export interface CreateLessonPayload {
+  learner_id: string;
+  instructor_id: string;
+  vehicle_id: string;
+  lesson_kind: LessonKind;
+  start_time: string;
+  end_time: string;
+  pickup_required?: boolean;
+}
+
+export interface ReassignLessonPayload {
+  instructor_id?: string;
+  vehicle_id?: string;
+  start_time?: string;
+  end_time?: string;
+  status?: LessonStatus;
+}
+
+export type EnquiryStatus =
+  | "NEW"
+  | "TRIAL_BOOKED"
+  | "TRIAL_DONE"
+  | "FOLLOW_UP"
+  | "CONVERTED"
+  | "LOST";
+
+export type EnquirySource = "CALL" | "WALK_IN" | "WHATSAPP" | "WEBSITE";
+
+export interface AdminEnquiryItem {
+  id: string;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  source: EnquirySource;
+  course_name: string;
+  vehicle_kind: VehicleKind;
+  preferred_time_slot: string | null;
+  needs_pickup: boolean;
+  prefers_female_instructor: boolean;
+  wants_trial_first: boolean;
+  status: EnquiryStatus;
+  follow_up_date: string | null;
+  notes: string | null;
+  assigned_staff_id: string | null;
+  assigned_staff_name: string | null;
+  converted_learner_id: string | null;
+  created_at: string;
+}
+
+export interface AdminStaffOption {
+  id: string;
+  full_name: string;
+  role: string;
+}
+
+export interface AdminEnquiriesResponse {
+  enquiries: AdminEnquiryItem[];
+  staff_options: AdminStaffOption[];
+  summary: {
+    total: number;
+    new_count: number;
+    trials_count: number;
+    follow_up_count: number;
+    converted_count: number;
+    conversion_rate_pct: number;
+  };
+}
+
+export interface UpdateEnquiryPayload {
+  status?: EnquiryStatus;
+  assigned_staff_id?: string | null;
+  follow_up_date?: string | null;
+  notes?: string | null;
+}

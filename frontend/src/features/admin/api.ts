@@ -1,10 +1,27 @@
 import { apiRequest } from "@/lib/api-client";
 import type {
   AdminDashboardSummary,
+  AdminEnquiriesResponse,
   AdminLearnerDetail,
   AdminLearnerSummary,
+  AdminTimetableLesson,
+  AdminTimetableResponse,
+  AdminVehicleItem,
+  AdminVehicleLog,
+  AdminVehiclesResponse,
+  CreateLessonPayload,
+  CreateVehicleLogPayload,
   DashboardPeriod,
+  EnquirySource,
+  EnquiryStatus,
   KycFilter,
+  LessonStatus,
+  ReassignBreakdownResult,
+  ReassignLessonPayload,
+  TraceTrafficFinePayload,
+  TraceTrafficFineResponse,
+  UpdateEnquiryPayload,
+  VehicleStatus,
   VerifyKycResponse,
 } from "@/features/admin/types";
 
@@ -29,5 +46,90 @@ export const adminApi = {
     apiRequest<VerifyKycResponse>(`/admin/learners/${learnerId}/verify-kyc`, {
       method: "PATCH",
       body: JSON.stringify({ kyc_verified: kycVerified }),
+    }),
+
+  getVehicles: () => apiRequest<AdminVehiclesResponse>("/admin/vehicles"),
+
+  updateVehicleStatus: (vehicleId: string, status: VehicleStatus) =>
+    apiRequest<AdminVehicleItem>(`/admin/vehicles/${vehicleId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
+  addVehicleLog: (vehicleId: string, payload: CreateVehicleLogPayload) =>
+    apiRequest<AdminVehicleLog>(`/admin/vehicles/${vehicleId}/logs`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  reassignBreakdown: (vehicleId: string, replacementVehicleId?: string) =>
+    apiRequest<ReassignBreakdownResult>(`/admin/vehicles/${vehicleId}/reassign-breakdown`, {
+      method: "POST",
+      body: JSON.stringify(
+        replacementVehicleId ? { replacement_vehicle_id: replacementVehicleId } : {}
+      ),
+    }),
+
+  traceTrafficFine: (payload: TraceTrafficFinePayload) =>
+    apiRequest<TraceTrafficFineResponse>("/admin/fines/trace", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getTimetable: (
+    filters: {
+      instructorId?: string;
+      vehicleId?: string;
+      status?: LessonStatus | "all";
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (filters.instructorId) query.set("instructor_id", filters.instructorId);
+    if (filters.vehicleId) query.set("vehicle_id", filters.vehicleId);
+    if (filters.status && filters.status !== "all") query.set("status", filters.status);
+    const qs = query.toString();
+    return apiRequest<AdminTimetableResponse>(`/admin/timetable${qs ? `?${qs}` : ""}`);
+  },
+
+  createLesson: (payload: CreateLessonPayload) =>
+    apiRequest<AdminTimetableLesson>("/admin/lessons", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  reassignLesson: (lessonId: string, payload: ReassignLessonPayload) =>
+    apiRequest<AdminTimetableLesson>(`/admin/lessons/${lessonId}/reassign`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  toggleInstructorLeave: (instructorId: string, isOnLeave: boolean, leaveNote?: string | null) =>
+    apiRequest<{ id: string; is_on_leave: boolean; leave_note: string | null }>(
+      `/admin/instructors/${instructorId}/leave`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ is_on_leave: isOnLeave, leave_note: leaveNote ?? null }),
+      }
+    ),
+
+  getEnquiries: (
+    filters: {
+      status?: EnquiryStatus | "all";
+      source?: EnquirySource | "all";
+      search?: string;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (filters.status && filters.status !== "all") query.set("status", filters.status);
+    if (filters.source && filters.source !== "all") query.set("source", filters.source);
+    if (filters.search?.trim()) query.set("search", filters.search.trim());
+    const qs = query.toString();
+    return apiRequest<AdminEnquiriesResponse>(`/admin/enquiries${qs ? `?${qs}` : ""}`);
+  },
+
+  updateEnquiry: (enquiryId: string, payload: UpdateEnquiryPayload) =>
+    apiRequest(`/admin/enquiries/${enquiryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
     }),
 };

@@ -2,14 +2,82 @@
 import { z } from "zod";
 import { AppError, sendSuccess } from "../../utils/response.js";
 import {
+  addVehicleLog,
+  createAdminLesson,
+  createVehicle,
+  getAdminTimetable,
   getDashboardSummary,
   getLearnerById,
+  listEnquiries,
   listLearners,
+  listVehicles,
+  reassignAdminLesson,
+  reassignBreakdownLessons,
+  toggleInstructorLeave,
+  traceTrafficFine,
+  updateEnquiry,
+  updateVehicle,
   verifyLearnerKyc,
 } from "./admin.service.js";
 
-const uuidParamSchema = z.string().uuid("Invalid learner ID");
+const uuidParamSchema = z.string().uuid("Invalid ID");
 const verifyKycBodySchema = z.object({ kyc_verified: z.boolean() });
+const dateStrSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format");
+
+const createVehicleSchema = z.object({
+  code: z.string().min(2).max(30),
+  registration_no: z.string().min(4).max(30),
+  model_name: z.string().min(2).max(100),
+  vehicle_kind: z.enum(["CAR", "SCOOTER"]),
+  is_dual_control: z.boolean().default(true),
+  status: z.enum(["AVAILABLE", "IN_LESSON", "MAINTENANCE", "BREAKDOWN"]).optional(),
+  odometer_km: z.number().int().min(0).optional(),
+  insurance_expiry: dateStrSchema,
+  puc_expiry: dateStrSchema,
+  next_service_due: dateStrSchema,
+});
+
+const updateVehicleSchema = z
+  .object({
+    status: z.enum(["AVAILABLE", "IN_LESSON", "MAINTENANCE", "BREAKDOWN"]).optional(),
+    odometer_km: z.number().int().min(0).optional(),
+    insurance_expiry: dateStrSchema.optional(),
+    puc_expiry: dateStrSchema.optional(),
+    next_service_due: dateStrSchema.optional(),
+    model_name: z.string().min(2).max(100).optional(),
+  })
+  .refine((obj) => Object.keys(obj).length > 0, "Provide at least one field to update");
+
+const vehicleLogSchema = z.object({
+  log_kind: z.enum(["FUEL", "SERVICE", "REPAIR", "BREAKDOWN"]),
+  amount: z.number().min(0).default(0),
+  odometer_km: z.number().int().min(0).optional(),
+  location: z.string().max(200).optional(),
+  description: z.string().min(3).max(500),
+});
+
+const reassignBreakdownSchema = z.object({
+  replacement_vehicle_id: z.string().uuid().optional().nullable(),
+});
+
+const traceFineSchema = z
+  .object({
+    vehicle_id: z.string().uuid("Select a valid vehicle"),
+    incident_time: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Invalid timestamp"),
+    save_fine: z.boolean().default(false),
+    challan_no: z.string().max(80).optional(),
+    location: z.string().max(200).optional(),
+    violation_type: z.string().max(120).optional(),
+    amount: z.number().min(0).optional(),
+  })
+  .refine(
+    (d) =>
+      !d.save_fine ||
+      (Boolean(d.challan_no?.trim()) &&
+        Boolean(d.violation_type?.trim()) &&
+        typeof d.amount === "number"),
+    "Challan number, violation type, and amount are required when saving a fine"
+  );
 
 export async function dashboard(req, res, next) {
   try {
@@ -59,6 +127,268 @@ export async function updateLearnerKyc(req, res, next) {
     }
     const data = await verifyLearnerKyc(parsedId.data, parsedBody.data.kyc_verified);
     return sendSuccess(res, data, "KYC status updated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function vehiclesList(_req, res, next) {
+  try {
+    const data = await listVehicles();
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function addVehicle(req, res, next) {
+  try {
+    const parsed = createVehicleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid vehicle data", "VALIDATION_ERROR");
+    }
+    const data = await createVehicle(parsed.data);
+    return sendSuccess(res, data, "Vehicle added", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function editVehicle(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid vehicle ID format", "VALIDATION_ERROR");
+    }
+    const parsed = updateVehicleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid update payload", "VALIDATION_ERROR");
+    }
+    const data = await updateVehicle(parsedId.data, parsed.data);
+    return sendSuccess(res, data, "Vehicle updated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function createVehicleLog(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid vehicle ID format", "VALIDATION_ERROR");
+    }
+    const parsed = vehicleLogSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid log data", "VALIDATION_ERROR");
+    }
+    const data = await addVehicleLog(parsedId.data, req.user.id, parsed.data);
+    return sendSuccess(res, data, "Vehicle log recorded", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function reassignVehicleBreakdown(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid vehicle ID format", "VALIDATION_ERROR");
+    }
+    const parsed = reassignBreakdownSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      throw new AppError(400, "Invalid replacement vehicle ID", "VALIDATION_ERROR");
+    }
+    const data = await reassignBreakdownLessons(
+      parsedId.data,
+      parsed.data.replacement_vehicle_id || null
+    );
+    return sendSuccess(res, data, "Breakdown reassignment completed");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+const lessonStatusEnum = z.enum([
+  "SCHEDULED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "LATE_CANCELLED",
+  "NO_SHOW",
+]);
+
+const createLessonSchema = z.object({
+  learner_id: z.string().uuid("Select a valid learner"),
+  instructor_id: z.string().uuid("Select a valid instructor"),
+  vehicle_id: z.string().uuid("Select a valid vehicle"),
+  lesson_kind: z
+    .enum(["REGULAR", "TRIAL", "SIMULATOR", "THEORY", "EXTRA", "REFRESHER", "RTO_TEST"])
+    .default("REGULAR"),
+  start_time: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Invalid start time"),
+  end_time: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Invalid end time"),
+  pickup_required: z.boolean().optional(),
+  pickup_address: z.string().max(300).optional(),
+});
+
+const reassignLessonSchema = z
+  .object({
+    instructor_id: z.string().uuid().optional(),
+    vehicle_id: z.string().uuid().optional(),
+    start_time: z
+      .string()
+      .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid start time")
+      .optional(),
+    end_time: z
+      .string()
+      .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid end time")
+      .optional(),
+    status: lessonStatusEnum.optional(),
+  })
+  .refine((obj) => Object.keys(obj).length > 0, "Provide at least one field to update");
+
+const instructorLeaveSchema = z.object({
+  is_on_leave: z.boolean(),
+  leave_note: z.string().max(250).nullable().optional(),
+});
+
+const enquiryStatusValues = [
+  "NEW",
+  "TRIAL_BOOKED",
+  "TRIAL_DONE",
+  "FOLLOW_UP",
+  "CONVERTED",
+  "LOST",
+];
+const enquirySourceValues = ["CALL", "WALK_IN", "WHATSAPP", "WEBSITE"];
+
+const updateEnquirySchema = z
+  .object({
+    status: z.enum(enquiryStatusValues).optional(),
+    assigned_staff_id: z.string().uuid().nullable().optional(),
+    follow_up_date: dateStrSchema.nullable().optional(),
+    notes: z.string().max(1000).nullable().optional(),
+  })
+  .refine((obj) => Object.keys(obj).length > 0, "Provide at least one field to update");
+
+export async function fineTrace(req, res, next) {
+  try {
+    const parsed = traceFineSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid fine trace input", "VALIDATION_ERROR");
+    }
+    const data = await traceTrafficFine(parsed.data);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function timetable(req, res, next) {
+  try {
+    const status =
+      typeof req.query.status === "string" && lessonStatusEnum.safeParse(req.query.status).success
+        ? req.query.status
+        : null;
+    const instructorId =
+      typeof req.query.instructor_id === "string" &&
+      uuidParamSchema.safeParse(req.query.instructor_id).success
+        ? req.query.instructor_id
+        : null;
+    const vehicleId =
+      typeof req.query.vehicle_id === "string" &&
+      uuidParamSchema.safeParse(req.query.vehicle_id).success
+        ? req.query.vehicle_id
+        : null;
+    const start =
+      typeof req.query.start === "string" && !Number.isNaN(Date.parse(req.query.start))
+        ? req.query.start
+        : null;
+    const end =
+      typeof req.query.end === "string" && !Number.isNaN(Date.parse(req.query.end))
+        ? req.query.end
+        : null;
+
+    const data = await getAdminTimetable({ start, end, instructorId, vehicleId, status });
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function addLesson(req, res, next) {
+  try {
+    const parsed = createLessonSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid lesson payload", "VALIDATION_ERROR");
+    }
+    const data = await createAdminLesson(parsed.data);
+    return sendSuccess(res, data, "Lesson scheduled", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function reassignLesson(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid lesson ID format", "VALIDATION_ERROR");
+    }
+    const parsed = reassignLessonSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid reassignment payload", "VALIDATION_ERROR");
+    }
+    const data = await reassignAdminLesson(parsedId.data, parsed.data);
+    return sendSuccess(res, data, "Lesson updated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateInstructorLeave(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid instructor ID format", "VALIDATION_ERROR");
+    }
+    const parsed = instructorLeaveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, "is_on_leave must be a boolean", "VALIDATION_ERROR");
+    }
+    const data = await toggleInstructorLeave(parsedId.data, {
+      isOnLeave: parsed.data.is_on_leave,
+      leaveNote: parsed.data.leave_note,
+    });
+    return sendSuccess(res, data, "Instructor availability updated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function enquiriesList(req, res, next) {
+  try {
+    const status = enquiryStatusValues.includes(req.query.status) ? req.query.status : "all";
+    const source = enquirySourceValues.includes(req.query.source) ? req.query.source : "all";
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+    const data = await listEnquiries({ status, source, search });
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function editEnquiry(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid enquiry ID format", "VALIDATION_ERROR");
+    }
+    const parsed = updateEnquirySchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Invalid enquiry update", "VALIDATION_ERROR");
+    }
+    const data = await updateEnquiry(parsedId.data, parsed.data);
+    return sendSuccess(res, data, "Enquiry updated");
   } catch (err) {
     return next(err);
   }
