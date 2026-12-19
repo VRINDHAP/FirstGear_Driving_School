@@ -6,7 +6,7 @@ import { wsManager } from "../../utils/websocket.js";
 async function getInstructorProfile(userId) {
   const { data, error } = await supabase
     .from("instructors")
-    .select("id, user_id, shift, is_on_leave, leave_note")
+    .select("id, user_id, shift, is_on_leave, leave_note, hourly_rate")
     .eq("user_id", userId)
     .maybeSingle();
 
@@ -245,4 +245,404 @@ export async function startLesson(user, lessonId) {
   );
 
   return { lesson_id: lesson.id, status: "IN_PROGRESS" };
+}
+
+/**
+ * Milestone 2: Save post-lesson skill ratings, mark lesson COMPLETED,
+ * decrement course quota, update learner's primary practice car, and broadcast.
+ */
+export async function submitLessonProgress(user, lessonId, payload) {
+  const instructor = await getInstructorProfile(user.id);
+  if (!instructor) {
+    throw new AppError(404, "Instructor profile not found.", "NOT_FOUND");
+  }
+
+  const { data: lesson, error: lessonErr } = await supabase
+    .from("lessons")
+    .select("id, enrollment_id, learner_id, vehicle_id, status, is_extra_lesson")
+    .eq("id", lessonId)
+    .eq("instructor_id", instructor.id)
+    .maybeSingle();
+
+  if (lessonErr) throw new AppError(500, lessonErr.message, "DB_ERROR");
+  if (!lesson) throw new AppError(404, "Lesson not found or not assigned to you.", "NOT_FOUND");
+
+  if (!["SCHEDULED", "IN_PROGRESS"].includes(lesson.status)) {
+    throw new AppError(
+      409,
+      `Cannot log progress for a lesson with status '${lesson.status}'.`,
+      "INVALID_STATUS"
+    );
+  }
+
+  // Prevent duplicate progress entry
+  const { data: existingProgress } = await supabase
+    .from("lesson_progress")
+    .select("id")
+    .eq("lesson_id", lesson.id)
+    .maybeSingle();
+
+  if (existingProgress) {
+    throw new AppError(409, "Progress has already been logged for this lesson.", "ALREADY_LOGGED");
+  }
+
+  const { data: progressRow, error: insertErr } = await supabase
+    .from("lesson_progress")
+    .insert({
+      lesson_id: lesson.id,
+      learner_id: lesson.learner_id,
+      instructor_id: instructor.id,
+      steering_score: payload.steering_score,
+      clutch_control_score: payload.clutch_control_score,
+      gear_shifting_score: payload.gear_shifting_score,
+      reverse_parking_score: payload.reverse_parking_score,
+      hill_start_score: payload.hill_start_score,
+      traffic_rules_score: payload.traffic_rules_score,
+      overall_rating: payload.overall_rating,
+      skills_practised: payload.skills_practised || [],
+      instructor_notes: payload.instructor_notes?.trim() || null,
+      next_lesson_focus: payload.next_lesson_focus?.trim() || null,
+    })
+    .select("*")
+    .single();
+
+  if (insertErr) throw new AppError(500, insertErr.message, "DB_ERROR");
+
+  // 1. Mark lesson COMPLETED
+  const { error: completeErr } = await supabase
+    .from("lessons")
+    .update({ status: "COMPLETED", updated_at: new Date().toISOString() })
+    .eq("id", lesson.id);
+
+  if (completeErr) throw new AppError(500, completeErr.message, "DB_ERROR");
+
+  // 2. Update learner's primary practice vehicle (for RTO test day)
+  await supabase
+    .from("learners")
+    .update({ primary_vehicle_id: lesson.vehicle_id, updated_at: new Date().toISOString() })
+    .eq("id", lesson.learner_id);
+
+  // 3. Decrement enrollment quota if part of course (not an extra lesson)
+  let remainingAfter = null;
+  if (lesson.enrollment_id && !lesson.is_extra_lesson) {
+    const { data: enrollment } = await supabase
+      .from("enrollments")
+      .select("id, lessons_completed, lessons_remaining")
+      .eq("id", lesson.enrollment_id)
+      .maybeSingle();
+
+    if (enrollment) {
+      const nextCompleted = (enrollment.lessons_completed || 0) + 1;
+      const nextRemaining = Math.max(0, (enrollment.lessons_remaining || 0) - 1);
+      remainingAfter = nextRemaining;
+
+      const updateFields = {
+        lessons_completed: nextCompleted,
+        lessons_remaining: nextRemaining,
+      };
+      if (nextRemaining === 0) {
+        updateFields.status = "COMPLETED";
+        updateFields.completed_at = new Date().toISOString();
+      }
+
+      await supabase.from("enrollments").update(updateFields).eq("id", enrollment.id);
+    }
+  }
+
+  // 4. Broadcast live update
+  wsManager.broadcastEvent(
+    "lesson.completed",
+    {
+      lesson_id: lesson.id,
+      learner_id: lesson.learner_id,
+      overall_rating: payload.overall_rating,
+      lessons_remaining: remainingAfter,
+    },
+    { targetRoles: ["ADMIN", "LEARNER", "PARENT"] }
+  );
+
+  return {
+    progress: progressRow,
+    lesson_status: "COMPLETED",
+    lessons_remaining: remainingAfter,
+  };
+}
+
+/**
+ * Milestone 3: Search learners & inspect cross-instructor progress history.
+ */
+export async function searchLearners(queryText = "") {
+  const { data: learners, error } = await supabase
+    .from("learners")
+    .select(`
+      id,
+      kyc_verified,
+      user:users!learners_user_id_fkey (
+        full_name,
+        phone
+      ),
+      enrollments (
+        status,
+        lessons_completed,
+        lessons_remaining,
+        course:courses ( name )
+      ),
+      lesson_progress (
+        overall_rating,
+        created_at
+      )
+    `)
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  const q = queryText.trim().toLowerCase();
+  const filtered = (learners || []).filter((l) => {
+    if (!q) return true;
+    const name = (l.user?.full_name || "").toLowerCase();
+    const phone = (l.user?.phone || "").toLowerCase();
+    return name.includes(q) || phone.includes(q);
+  });
+
+  return filtered.map((l) => {
+    const activeEnrollment =
+      (l.enrollments || []).find((e) => e.status === "ACTIVE") || (l.enrollments || [])[0];
+    const sortedProgress = [...(l.lesson_progress || [])].sort(
+      (a, b) => new Date(b.created_at) - new Date(a.created_at)
+    );
+
+    return {
+      learner_id: l.id,
+      full_name: l.user?.full_name || "Learner",
+      phone: l.user?.phone || "",
+      course_name: activeEnrollment?.course?.name || "No active course",
+      lessons_completed: activeEnrollment?.lessons_completed || 0,
+      lessons_remaining: activeEnrollment?.lessons_remaining || 0,
+      latest_rating: sortedProgress[0]?.overall_rating ?? null,
+    };
+  });
+}
+
+export async function getLearnerHistory(learnerId) {
+  const { data: learner, error } = await supabase
+    .from("learners")
+    .select(`
+      id,
+      pickup_address,
+      prefers_female_instructor,
+      user:users!learners_user_id_fkey (
+        full_name,
+        phone
+      ),
+      enrollments (
+        status,
+        total_lessons,
+        lessons_completed,
+        lessons_remaining,
+        course:courses ( name )
+      )
+    `)
+    .eq("id", learnerId)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner not found.", "NOT_FOUND");
+
+  const [progressRes, quizRes] = await Promise.all([
+    supabase
+      .from("lesson_progress")
+      .select(`
+        id,
+        lesson_id,
+        steering_score,
+        clutch_control_score,
+        gear_shifting_score,
+        reverse_parking_score,
+        hill_start_score,
+        traffic_rules_score,
+        overall_rating,
+        skills_practised,
+        instructor_notes,
+        next_lesson_focus,
+        created_at,
+        instructor:instructors (
+          user:users!instructors_user_id_fkey ( full_name )
+        )
+      `)
+      .eq("learner_id", learnerId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("quiz_attempts")
+      .select("score_percent, passed, attempted_at")
+      .eq("learner_id", learnerId)
+      .order("attempted_at", { ascending: false })
+      .limit(5),
+  ]);
+
+  if (progressRes.error) throw new AppError(500, progressRes.error.message, "DB_ERROR");
+  if (quizRes.error) throw new AppError(500, quizRes.error.message, "DB_ERROR");
+
+  const logs = (progressRes.data || []).map((row) => ({
+    id: row.id,
+    lesson_id: row.lesson_id,
+    instructor_name: row.instructor?.user?.full_name || "Instructor",
+    steering_score: row.steering_score,
+    clutch_control_score: row.clutch_control_score,
+    gear_shifting_score: row.gear_shifting_score,
+    reverse_parking_score: row.reverse_parking_score,
+    hill_start_score: row.hill_start_score,
+    traffic_rules_score: row.traffic_rules_score,
+    overall_rating: row.overall_rating,
+    skills_practised: row.skills_practised || [],
+    instructor_notes: row.instructor_notes,
+    next_lesson_focus: row.next_lesson_focus,
+    created_at: row.created_at,
+  }));
+
+  const skillFields = [
+    ["steering_score", "Steering"],
+    ["clutch_control_score", "Clutch Control"],
+    ["gear_shifting_score", "Gear Shifting"],
+    ["reverse_parking_score", "Reverse Parking"],
+    ["hill_start_score", "Hill Start"],
+    ["traffic_rules_score", "Traffic Rules"],
+  ];
+
+  const skillAverages = {};
+  const weakSkills = [];
+
+  for (const [key, label] of skillFields) {
+    const vals = logs.map((l) => l[key]).filter((v) => typeof v === "number");
+    const avg = vals.length > 0 ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2)) : null;
+    skillAverages[key] = avg;
+    if (avg !== null && avg < 3.0) {
+      weakSkills.push(label);
+    }
+  }
+
+  const activeEnrollment =
+    (learner.enrollments || []).find((e) => e.status === "ACTIVE") || (learner.enrollments || [])[0];
+
+  const quizAttempts = quizRes.data || [];
+  const bestQuizScore =
+    quizAttempts.length > 0
+      ? Math.max(...quizAttempts.map((q) => Number(q.score_percent || 0)))
+      : null;
+
+  return {
+    learner_id: learner.id,
+    full_name: learner.user?.full_name || "Learner",
+    phone: learner.user?.phone || "",
+    course_name: activeEnrollment?.course?.name || "No active course",
+    lessons_completed: activeEnrollment?.lessons_completed || 0,
+    lessons_remaining: activeEnrollment?.lessons_remaining || 0,
+    skill_averages: skillAverages,
+    weak_skills: weakSkills,
+    best_quiz_score: bestQuizScore,
+    quiz_ready: bestQuizScore !== null && bestQuizScore >= 80,
+    logs,
+  };
+}
+
+/**
+ * Milestone 4: List fleet vehicles & report urgent vehicle breakdown.
+ */
+export async function listInstructorVehicles() {
+  const { data, error } = await supabase
+    .from("vehicles")
+    .select("id, code, registration_no, model_name, vehicle_kind, status")
+    .order("code", { ascending: true });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  return data || [];
+}
+
+export async function reportVehicleBreakdown(user, vehicleId, { location, description }) {
+  const { data: vehicle, error: vehErr } = await supabase
+    .from("vehicles")
+    .select("id, code, registration_no, status")
+    .eq("id", vehicleId)
+    .maybeSingle();
+
+  if (vehErr) throw new AppError(500, vehErr.message, "DB_ERROR");
+  if (!vehicle) throw new AppError(404, "Vehicle not found.", "NOT_FOUND");
+
+  const nowIso = new Date().toISOString();
+
+  const { error: updateErr } = await supabase
+    .from("vehicles")
+    .update({ status: "BREAKDOWN", updated_at: nowIso })
+    .eq("id", vehicle.id);
+
+  if (updateErr) throw new AppError(500, updateErr.message, "DB_ERROR");
+
+  const { data: logRow, error: logErr } = await supabase
+    .from("vehicle_logs")
+    .insert({
+      vehicle_id: vehicle.id,
+      reported_by_user_id: user.id,
+      log_kind: "BREAKDOWN",
+      amount: 0,
+      location: location.trim(),
+      description: description.trim(),
+      is_resolved: false,
+      occurred_at: nowIso,
+    })
+    .select("id, occurred_at")
+    .single();
+
+  if (logErr) throw new AppError(500, logErr.message, "DB_ERROR");
+
+  // Count affected upcoming SCHEDULED lessons for this vehicle
+  const { count: affectedCount, error: countErr } = await supabase
+    .from("lessons")
+    .select("id", { count: "exact", head: true })
+    .eq("vehicle_id", vehicle.id)
+    .eq("status", "SCHEDULED")
+    .gte("start_time", nowIso);
+
+  if (countErr) throw new AppError(500, countErr.message, "DB_ERROR");
+
+  wsManager.broadcastEvent(
+    "vehicle.breakdown",
+    {
+      vehicle_id: vehicle.id,
+      vehicle_code: vehicle.code,
+      registration_no: vehicle.registration_no,
+      reported_by: user.full_name,
+      location: location.trim(),
+      description: description.trim(),
+      affected_lessons_count: affectedCount || 0,
+    },
+    { targetRoles: ["ADMIN", "STAFF"] }
+  );
+
+  return {
+    log_id: logRow.id,
+    vehicle_id: vehicle.id,
+    vehicle_code: vehicle.code,
+    affected_lessons_count: affectedCount || 0,
+  };
+}
+
+/**
+ * Milestone 5: Instructor teaching hours & monthly payroll records.
+ */
+export async function getInstructorPayroll(user) {
+  const instructor = await getInstructorProfile(user.id);
+  if (!instructor) return { hourly_rate: 0, records: [] };
+
+  const { data, error } = await supabase
+    .from("instructor_payroll")
+    .select("id, period_month, total_lessons, total_hours, hourly_rate, gross_pay, deductions, net_pay, status, paid_at")
+    .eq("instructor_id", instructor.id)
+    .order("period_month", { ascending: false });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return {
+    hourly_rate: Number(instructor.hourly_rate || 0),
+    records: data || [],
+  };
 }
