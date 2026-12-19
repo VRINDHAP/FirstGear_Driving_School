@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Download, Printer, RefreshCw } from "lucide-react";
+import { AlertCircle, Download, FileDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAdminReports } from "@/features/admin/hooks/use-admin-reports";
 import type { AdminReportsSummary, DashboardPeriod } from "@/features/admin/types";
+import { downloadAdminReportPdf } from "@/lib/download-pdf";
 import { formatINR } from "@/lib/utils";
 
 const PERIOD_OPTIONS: { value: DashboardPeriod; label: string }[] = [
@@ -61,7 +62,21 @@ function downloadReportsCsv(report: AdminReportsSummary) {
 
 export default function AdminReportsPage() {
   const [period, setPeriod] = useState<DashboardPeriod>("month");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
   const { data, isLoading, isError, error, refetch } = useAdminReports(period);
+
+  async function handleDownloadPdf() {
+    setPdfError("");
+    setPdfBusy(true);
+    try {
+      await downloadAdminReportPdf(period);
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Failed to download report PDF.");
+    } finally {
+      setPdfBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -96,11 +111,12 @@ export default function AdminReportsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => window.print()}
+            disabled={!data || pdfBusy}
+            onClick={() => void handleDownloadPdf()}
             className="gap-1.5"
           >
-            <Printer className="h-4 w-4" />
-            Print / PDF
+            <FileDown className="h-4 w-4" />
+            {pdfBusy ? "Generating..." : "Download PDF"}
           </Button>
 
           <Button
@@ -114,6 +130,13 @@ export default function AdminReportsPage() {
           </Button>
         </div>
       </div>
+
+      {pdfError && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{pdfError}</span>
+        </div>
+      )}
 
       {isLoading && (
         <div className="space-y-4">

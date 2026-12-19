@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, FileDown, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import type {
   PaymentMethod,
   PaymentsOverview,
 } from "@/features/staff/types";
+import { downloadInvoicePdf } from "@/lib/download-pdf";
 import { formatINR } from "@/lib/utils";
 
 function getInvoiceBadgeClass(status: InvoiceStatus) {
@@ -41,6 +42,19 @@ export default function StaffPaymentsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  async function handleDownloadPdf(id: string, invoiceNumber: string) {
+    setErrorMessage("");
+    setDownloadingId(id);
+    try {
+      await downloadInvoicePdf(id, invoiceNumber);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to download PDF.");
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   // Record payment form state
   const [invoiceId, setInvoiceId] = useState("");
@@ -325,7 +339,8 @@ export default function StaffPaymentsPage() {
                     <th className="py-2 pr-4 text-right font-medium">Total</th>
                     <th className="py-2 pr-4 text-right font-medium">Paid</th>
                     <th className="py-2 pr-4 text-right font-medium">Due</th>
-                    <th className="py-2 font-medium">Status</th>
+                    <th className="py-2 pr-4 font-medium">Status</th>
+                    <th className="py-2 text-right font-medium">Invoice PDF</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -362,10 +377,23 @@ export default function StaffPaymentsPage() {
                         <td className="py-3 pr-4 text-right tabular-nums font-medium text-slate-900">
                           {formatINR(inv.balance_due)}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 pr-4">
                           <Badge className={getInvoiceBadgeClass(inv.status)}>
                             {inv.status}
                           </Badge>
+                        </td>
+                        <td className="py-3 text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={downloadingId === inv.id}
+                            onClick={() => void handleDownloadPdf(inv.id, inv.invoice_number)}
+                            className="gap-1 bg-white"
+                          >
+                            <FileDown className="h-3.5 w-3.5" />
+                            {downloadingId === inv.id ? "..." : "PDF"}
+                          </Button>
                         </td>
                       </tr>
                     );

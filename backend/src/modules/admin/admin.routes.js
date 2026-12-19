@@ -26,6 +26,7 @@ import {
   payrollList,
   reassignLesson,
   reassignVehicleBreakdown,
+  reportsPdf,
   reportsSummary,
   timetable,
   updateInstructorLeave,
@@ -63,4 +64,5 @@ adminRoutes.get("/payroll", payrollList);
 adminRoutes.post("/payroll/generate", generatePayroll);
 adminRoutes.patch("/payroll/:id/pay", payPayroll);
 adminRoutes.get("/reports/summary", reportsSummary);
+adminRoutes.get("/reports/pdf", reportsPdf);
 adminRoutes.post("/users", createTeamMember);

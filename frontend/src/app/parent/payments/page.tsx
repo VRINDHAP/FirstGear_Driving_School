@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, FileDown, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { parentApi } from "@/features/parent/api";
 import { useParentChildren } from "@/features/parent/hooks/use-parent-children";
 import type { ParentPaymentsResponse } from "@/features/parent/types";
+import { downloadInvoicePdf } from "@/lib/download-pdf";
 import { formatINR } from "@/lib/utils";
 
 function getInvoiceBadgeClass(status: string) {
@@ -34,6 +35,19 @@ export default function ParentPaymentsPage() {
   const [data, setData] = useState<ParentPaymentsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  async function handleDownloadPdf(id: string, invoiceNumber: string) {
+    setErrorMessage("");
+    setDownloadingId(id);
+    try {
+      await downloadInvoicePdf(id, invoiceNumber);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to download PDF.");
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   const loadPayments = useCallback(async () => {
     setIsLoading(true);
@@ -163,7 +177,8 @@ export default function ParentPaymentsPage() {
                     <th className="py-2 pr-4 text-right font-medium">Total</th>
                     <th className="py-2 pr-4 text-right font-medium">Paid</th>
                     <th className="py-2 pr-4 text-right font-medium">Due</th>
-                    <th className="py-2 font-medium">Status</th>
+                    <th className="py-2 pr-4 font-medium">Status</th>
+                    <th className="py-2 text-right font-medium">PDF</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -194,10 +209,23 @@ export default function ParentPaymentsPage() {
                       <td className="py-3 pr-4 text-right tabular-nums font-medium text-slate-900">
                         {formatINR(inv.balance_due)}
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 pr-4">
                         <Badge className={getInvoiceBadgeClass(inv.status)}>
                           {inv.status}
                         </Badge>
+                      </td>
+                      <td className="py-3 text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={downloadingId === inv.id}
+                          onClick={() => void handleDownloadPdf(inv.id, inv.invoice_number)}
+                          className="gap-1 bg-white"
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          {downloadingId === inv.id ? "..." : "PDF"}
+                        </Button>
                       </td>
                     </tr>
                   ))}

@@ -1,6 +1,7 @@
 // Nandana (Owner / Admin Portal) — Express controllers.
 import { z } from "zod";
 import { AppError, sendSuccess } from "../../utils/response.js";
+import { buildAdminReportPdfBuffer } from "../../utils/reportPdf.js";
 import {
   addVehicleLog,
   createAdminLesson,
@@ -597,6 +598,20 @@ export async function reportsSummary(req, res, next) {
     const period = ["today", "week", "month"].includes(req.query.period) ? req.query.period : "month";
     const data = await getReportsSummary(period);
     return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function reportsPdf(req, res, next) {
+  try {
+    const period = ["today", "week", "month"].includes(req.query.period) ? req.query.period : "month";
+    const data = await getReportsSummary(period);
+    const pdfBuffer = await buildAdminReportPdfBuffer(data);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="firstgear-report-${period}.pdf"`);
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.status(200).send(pdfBuffer);
   } catch (err) {
     return next(err);
   }
