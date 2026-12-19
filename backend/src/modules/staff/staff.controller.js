@@ -4,12 +4,22 @@
 import { AppError, sendSuccess } from "../../utils/response.js";
 import {
   convertEnquiryToLearner,
+  createAdmission,
   createEnquiry,
+  createLessonSlot,
+  getAdmissionsOverview,
   getAllEnquiries,
   getAllLearners,
   getDashboardSummary,
   getLearnerById,
+  getLicenceApplications,
+  getPaymentsOverview,
+  getTimetable,
+  recordPayment,
+  updateAdmissionStatus,
   updateLearner,
+  updateLessonStatus,
+  updateLicenceApplication,
 } from "./staff.service.js";
 
 // Allowed enum values from database/schema.sql.
@@ -235,6 +245,381 @@ export async function editLearner(req, res, next) {
 
     const updated = await updateLearner(learnerId, payload);
     return sendSuccess(res, updated, "Learner updated successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ============================================================================
+// ADMISSIONS HANDLERS
+// ============================================================================
+const ALLOWED_ENROLLMENT_STATUSES = ["ACTIVE", "COMPLETED", "PAUSED", "CANCELLED"];
+
+// GET /api/v1/staff/admissions
+export async function listAdmissions(_req, res, next) {
+  try {
+    const data = await getAdmissionsOverview();
+    return sendSuccess(res, data, "Admissions fetched successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// POST /api/v1/staff/admissions
+// Confirms a learner's course admission (creates enrollment + GST invoice).
+export async function addAdmission(req, res, next) {
+  try {
+    const body = req.body || {};
+    const learnerId = String(body.learner_id || "").trim();
+    const courseId = String(body.course_id || "").trim();
+    const startDate = body.start_date ? String(body.start_date).trim() : "";
+
+    if (learnerId === "") {
+      throw new AppError(400, "Learner is required.", "VALIDATION_ERROR");
+    }
+    if (courseId === "") {
+      throw new AppError(400, "Course is required.", "VALIDATION_ERROR");
+    }
+    if (startDate !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+      throw new AppError(400, "Start date must be in YYYY-MM-DD format.", "VALIDATION_ERROR");
+    }
+
+    const createInvoice =
+      Object.prototype.hasOwnProperty.call(body, "create_invoice")
+        ? Boolean(body.create_invoice)
+        : true;
+
+    const result = await createAdmission({
+      learner_id: learnerId,
+      course_id: courseId,
+      start_date: startDate || undefined,
+      create_invoice: createInvoice,
+    });
+
+    return sendSuccess(res, result, "Admission confirmed successfully", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// PATCH /api/v1/staff/admissions/:id
+// Updates an existing enrollment's status (ACTIVE, COMPLETED, PAUSED, CANCELLED).
+export async function editAdmission(req, res, next) {
+  try {
+    const enrollmentId = req.params.id;
+    const body = req.body || {};
+    const status = String(body.status || "").trim().toUpperCase();
+
+    if (!enrollmentId) {
+      throw new AppError(400, "Admission ID is required.", "VALIDATION_ERROR");
+    }
+    if (!ALLOWED_ENROLLMENT_STATUSES.includes(status)) {
+      throw new AppError(
+        400,
+        "Status must be ACTIVE, COMPLETED, PAUSED, or CANCELLED.",
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const updated = await updateAdmissionStatus(enrollmentId, status);
+    return sendSuccess(res, updated, "Admission status updated successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ============================================================================
+// TIMETABLE HANDLERS
+// ============================================================================
+const ALLOWED_LESSON_KINDS = [
+  "REGULAR",
+  "TRIAL",
+  "SIMULATOR",
+  "THEORY",
+  "EXTRA",
+  "REFRESHER",
+  "RTO_TEST",
+];
+const ALLOWED_LESSON_STATUSES = [
+  "SCHEDULED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "LATE_CANCELLED",
+  "NO_SHOW",
+];
+
+// GET /api/v1/staff/timetable
+// Supports optional ?date=YYYY-MM-DD and ?status=...
+export async function listTimetable(req, res, next) {
+  try {
+    const date = typeof req.query.date === "string" ? req.query.date.trim() : "";
+    const status =
+      typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
+
+    if (date !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new AppError(400, "Date filter must be in YYYY-MM-DD format.", "VALIDATION_ERROR");
+    }
+    if (status !== "" && status !== "ALL" && !ALLOWED_LESSON_STATUSES.includes(status)) {
+      throw new AppError(400, "Invalid lesson status filter.", "VALIDATION_ERROR");
+    }
+
+    const data = await getTimetable({ date, status });
+    return sendSuccess(res, data, "Timetable fetched successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// POST /api/v1/staff/timetable
+export async function addLesson(req, res, next) {
+  try {
+    const body = req.body || {};
+    const learnerId = String(body.learner_id || "").trim();
+    const instructorId = String(body.instructor_id || "").trim();
+    const vehicleId = String(body.vehicle_id || "").trim();
+    const startTime = String(body.start_time || "").trim();
+    const lessonKind = String(body.lesson_kind || "REGULAR").trim().toUpperCase();
+
+    if (learnerId === "") {
+      throw new AppError(400, "Learner is required.", "VALIDATION_ERROR");
+    }
+    if (instructorId === "") {
+      throw new AppError(400, "Instructor is required.", "VALIDATION_ERROR");
+    }
+    if (vehicleId === "") {
+      throw new AppError(400, "Vehicle is required.", "VALIDATION_ERROR");
+    }
+    if (startTime === "") {
+      throw new AppError(400, "Start time is required.", "VALIDATION_ERROR");
+    }
+    if (!ALLOWED_LESSON_KINDS.includes(lessonKind)) {
+      throw new AppError(400, "Invalid lesson type.", "VALIDATION_ERROR");
+    }
+
+    const lesson = await createLessonSlot({
+      learner_id: learnerId,
+      instructor_id: instructorId,
+      vehicle_id: vehicleId,
+      enrollment_id: body.enrollment_id || null,
+      start_time: startTime,
+      duration_mins: body.duration_mins ? Number(body.duration_mins) : 45,
+      lesson_kind: lessonKind,
+      pickup_required: Boolean(body.pickup_required),
+      pickup_address: body.pickup_address || "",
+    });
+
+    return sendSuccess(res, lesson, "Lesson scheduled successfully", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// PATCH /api/v1/staff/timetable/:id
+export async function editLesson(req, res, next) {
+  try {
+    const lessonId = req.params.id;
+    const body = req.body || {};
+    const status = String(body.status || "").trim().toUpperCase();
+
+    if (!lessonId) {
+      throw new AppError(400, "Lesson ID is required.", "VALIDATION_ERROR");
+    }
+    if (!ALLOWED_LESSON_STATUSES.includes(status)) {
+      throw new AppError(400, "Invalid lesson status.", "VALIDATION_ERROR");
+    }
+
+    const updated = await updateLessonStatus(lessonId, {
+      status,
+      cancellation_reason: body.cancellation_reason || "",
+    });
+
+    return sendSuccess(res, updated, "Lesson status updated successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ============================================================================
+// LICENCE TRACKING HANDLERS
+// ============================================================================
+const ALLOWED_LICENCE_STAGES = [
+  "DOCUMENTS_PENDING",
+  "DOCUMENTS_COLLECTED",
+  "LL_APPLIED",
+  "LL_TEST_SCHEDULED",
+  "LL_ISSUED",
+  "DL_ELIGIBLE",
+  "DL_TEST_BOOKED",
+  "DL_PASSED",
+  "DL_FAILED",
+];
+
+// GET /api/v1/staff/licence-tracking
+export async function listLicenceTracking(req, res, next) {
+  try {
+    const stage =
+      typeof req.query.stage === "string" ? req.query.stage.trim().toUpperCase() : "";
+
+    if (stage !== "" && stage !== "ALL" && !ALLOWED_LICENCE_STAGES.includes(stage)) {
+      throw new AppError(400, "Invalid licence stage filter.", "VALIDATION_ERROR");
+    }
+
+    const data = await getLicenceApplications({ stage });
+    return sendSuccess(res, data, "Licence applications fetched successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// PATCH /api/v1/staff/licence-tracking/:id
+export async function editLicenceTracking(req, res, next) {
+  try {
+    const licenceId = req.params.id;
+    if (!licenceId) {
+      throw new AppError(400, "Licence application ID is required.", "VALIDATION_ERROR");
+    }
+
+    const body = req.body || {};
+    const payload = {};
+
+    if (Object.prototype.hasOwnProperty.call(body, "stage")) {
+      const stage = String(body.stage || "").trim().toUpperCase();
+      if (!ALLOWED_LICENCE_STAGES.includes(stage)) {
+        throw new AppError(400, "Invalid licence stage.", "VALIDATION_ERROR");
+      }
+      payload.stage = stage;
+    }
+
+    const dateFields = ["ll_issue_date", "dl_eligible_date", "ll_expiry_date"];
+    for (const field of dateFields) {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        if (body[field] !== null && body[field] !== "") {
+          const val = String(body[field]).trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+            throw new AppError(
+              400,
+              `${field} must be in YYYY-MM-DD format.`,
+              "VALIDATION_ERROR"
+            );
+          }
+          payload[field] = val;
+        } else {
+          payload[field] = null;
+        }
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "dl_test_date")) {
+      if (body.dl_test_date !== null && body.dl_test_date !== "") {
+        const parsed = new Date(body.dl_test_date);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new AppError(400, "Invalid dl_test_date.", "VALIDATION_ERROR");
+        }
+        payload.dl_test_date = body.dl_test_date;
+      } else {
+        payload.dl_test_date = null;
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "attempt_count")) {
+      const count = Number(body.attempt_count);
+      if (!Number.isInteger(count) || count < 0) {
+        throw new AppError(
+          400,
+          "attempt_count must be a non-negative integer.",
+          "VALIDATION_ERROR"
+        );
+      }
+      payload.attempt_count = count;
+    }
+
+    const textFields = [
+      "rto_office",
+      "ll_application_no",
+      "ll_number",
+      "test_vehicle_id",
+      "dl_number",
+      "notes",
+    ];
+    for (const field of textFields) {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        payload[field] = body[field];
+      }
+    }
+
+    const updated = await updateLicenceApplication(licenceId, payload);
+    return sendSuccess(res, updated, "Licence application updated successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ============================================================================
+// PAYMENTS HANDLERS
+// ============================================================================
+const ALLOWED_INVOICE_STATUSES = ["UNPAID", "PARTIAL", "PAID"];
+const ALLOWED_PAYMENT_METHODS = ["CASH", "CARD", "UPI"];
+
+// GET /api/v1/staff/payments
+// Supports optional ?learner_id=... and ?status=UNPAID|PARTIAL|PAID
+export async function listPayments(req, res, next) {
+  try {
+    const learnerId =
+      typeof req.query.learner_id === "string" ? req.query.learner_id.trim() : "";
+    const status =
+      typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
+
+    if (status !== "" && status !== "ALL" && !ALLOWED_INVOICE_STATUSES.includes(status)) {
+      throw new AppError(
+        400,
+        "Status filter must be ALL, UNPAID, PARTIAL, or PAID.",
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const data = await getPaymentsOverview({ learner_id: learnerId, status });
+    return sendSuccess(res, data, "Payments fetched successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// POST /api/v1/staff/payments
+export async function addPayment(req, res, next) {
+  try {
+    const body = req.body || {};
+    const invoiceId = String(body.invoice_id || "").trim();
+    const amount = Number(body.amount);
+    const method = String(body.method || "").trim().toUpperCase();
+    const referenceNo = body.reference_no ? String(body.reference_no).trim() : "";
+
+    if (invoiceId === "") {
+      throw new AppError(400, "Invoice is required.", "VALIDATION_ERROR");
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new AppError(400, "Payment amount must be greater than 0.", "VALIDATION_ERROR");
+    }
+    if (!ALLOWED_PAYMENT_METHODS.includes(method)) {
+      throw new AppError(
+        400,
+        "Payment method must be CASH, CARD, or UPI.",
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const staffUserId = req.user ? req.user.id : null;
+    const result = await recordPayment(
+      {
+        invoice_id: invoiceId,
+        amount,
+        method,
+        reference_no: referenceNo,
+      },
+      staffUserId
+    );
+
+    return sendSuccess(res, result, "Payment recorded successfully", 201);
   } catch (err) {
     return next(err);
   }

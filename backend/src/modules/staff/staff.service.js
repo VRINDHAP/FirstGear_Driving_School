@@ -2,18 +2,43 @@
 // This file talks directly to our Supabase PostgreSQL database.
 import bcrypt from "bcryptjs";
 import { supabase } from "../../config/supabase.js";
+import { calculateGstInvoice, computeLicenceDates } from "../../utils/businessRules.js";
 import { AppError } from "../../utils/response.js";
 
 // Existing dashboard summary function (counts for the Staff Dashboard page).
 export async function getDashboardSummary() {
+  const nowIso = new Date().toISOString();
   const cutoff = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  const [enquiriesRes, kycRes, licencesRes, invoicesRes] = await Promise.all([
+  const [
+    totalEnquiriesRes,
+    enquiriesRes,
+    activeLearnersRes,
+    upcomingLessonsRes,
+    kycRes,
+    pendingLicencesRes,
+    licencesRes,
+    unpaidInvoicesRes,
+  ] = await Promise.all([
+    supabase.from("enquiries").select("id", { count: "exact", head: true }),
     supabase
       .from("enquiries")
       .select("id", { count: "exact", head: true })
       .in("status", ["NEW", "FOLLOW_UP", "TRIAL_BOOKED"]),
+    supabase
+      .from("enrollments")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("lessons")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["SCHEDULED", "IN_PROGRESS"])
+      .gte("start_time", nowIso),
     supabase.from("learners").select("id", { count: "exact", head: true }).eq("kyc_verified", false),
+    supabase
+      .from("licence_applications")
+      .select("id", { count: "exact", head: true })
+      .neq("stage", "DL_PASSED"),
     supabase
       .from("licence_applications")
       .select("id", { count: "exact", head: true })
@@ -21,20 +46,35 @@ export async function getDashboardSummary() {
       .lte("ll_expiry_date", cutoff),
     supabase
       .from("invoices")
-      .select("id", { count: "exact", head: true })
+      .select("id, balance_due")
       .in("status", ["UNPAID", "PARTIAL"]),
   ]);
 
+  if (totalEnquiriesRes.error) throw new AppError(500, totalEnquiriesRes.error.message, "DB_ERROR");
   if (enquiriesRes.error) throw new AppError(500, enquiriesRes.error.message, "DB_ERROR");
+  if (activeLearnersRes.error) throw new AppError(500, activeLearnersRes.error.message, "DB_ERROR");
+  if (upcomingLessonsRes.error) throw new AppError(500, upcomingLessonsRes.error.message, "DB_ERROR");
   if (kycRes.error) throw new AppError(500, kycRes.error.message, "DB_ERROR");
+  if (pendingLicencesRes.error) throw new AppError(500, pendingLicencesRes.error.message, "DB_ERROR");
   if (licencesRes.error) throw new AppError(500, licencesRes.error.message, "DB_ERROR");
-  if (invoicesRes.error) throw new AppError(500, invoicesRes.error.message, "DB_ERROR");
+  if (unpaidInvoicesRes.error) throw new AppError(500, unpaidInvoicesRes.error.message, "DB_ERROR");
+
+  const unpaidInvoices = unpaidInvoicesRes.data || [];
+  const pendingBalanceTotal = unpaidInvoices.reduce(
+    (sum, invoice) => sum + Number(invoice.balance_due || 0),
+    0
+  );
 
   return {
+    total_enquiries_count: totalEnquiriesRes.count || 0,
     pending_enquiries_count: enquiriesRes.count || 0,
+    active_learners_count: activeLearnersRes.count || 0,
+    upcoming_lessons_count: upcomingLessonsRes.count || 0,
     pending_kyc_count: kycRes.count || 0,
+    pending_licences_count: pendingLicencesRes.count || 0,
     expiring_licences_count: licencesRes.count || 0,
-    unpaid_invoices_count: invoicesRes.count || 0,
+    unpaid_invoices_count: unpaidInvoices.length,
+    pending_balance_total: Number(pendingBalanceTotal.toFixed(2)),
   };
 }
 
@@ -532,4 +572,733 @@ export async function updateLearner(id, data = {}) {
   }
 
   return formatLearnerRecord(result.data);
+}
+
+// ============================================================================
+// 5. ADMISSIONS MODULE (List, Confirm Enrollment + GST Invoice, Update Status)
+// ============================================================================
+function buildInvoiceNumber() {
+  const year = new Date().getFullYear();
+  const suffix = String(Date.now()).slice(-6);
+  const random = String(Math.floor(Math.random() * 90) + 10);
+  return `FG-${year}-${suffix}${random}`;
+}
+
+export async function getAdmissionsOverview() {
+  const [enquiriesRes, enrollmentsRes, learnersRes, coursesRes] = await Promise.all([
+    supabase
+      .from("enquiries")
+      .select(
+        "id, full_name, phone, email, source, vehicle_kind, status, needs_pickup, pickup_address, converted_learner_id, interested_course_id, created_at, interested_course:courses(id, name, code)"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("enrollments")
+      .select(
+        "id, learner_id, course_id, status, total_lessons, lessons_completed, lessons_remaining, extra_lessons_taken, start_date, completed_at, created_at, learner:learners(id, kyc_verified, user:users!learners_user_id_fkey(id, full_name, phone, email)), course:courses(id, name, code, school_fee, govt_rto_fee, total_lessons)"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("learners")
+      .select("id, user:users!learners_user_id_fkey(full_name, phone)")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("courses")
+      .select("id, code, name, vehicle_kind, school_fee, govt_rto_fee, total_lessons, lesson_duration_mins, includes_licence_support")
+      .eq("is_active", true)
+      .order("school_fee", { ascending: true }),
+  ]);
+
+  if (enquiriesRes.error) throw new AppError(500, enquiriesRes.error.message, "DB_ERROR");
+  if (enrollmentsRes.error) throw new AppError(500, enrollmentsRes.error.message, "DB_ERROR");
+  if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
+  if (coursesRes.error) throw new AppError(500, coursesRes.error.message, "DB_ERROR");
+
+  const learners = (learnersRes.data || []).map((row) => ({
+    id: row.id,
+    full_name: row.user?.full_name || "Unknown",
+    phone: row.user?.phone || "",
+  }));
+
+  return {
+    enquiries: enquiriesRes.data || [],
+    enrollments: enrollmentsRes.data || [],
+    learners,
+    courses: coursesRes.data || [],
+  };
+}
+
+export async function createAdmission({
+  learner_id,
+  course_id,
+  start_date,
+  create_invoice = true,
+}) {
+  // Check learner exists.
+  const learnerRes = await supabase
+    .from("learners")
+    .select("id")
+    .eq("id", learner_id)
+    .maybeSingle();
+
+  if (learnerRes.error) throwLearnerDbError(learnerRes.error);
+  if (!learnerRes.data) throw new AppError(404, "Learner not found.", "NOT_FOUND");
+
+  // Check course exists.
+  const courseRes = await supabase
+    .from("courses")
+    .select("id, name, total_lessons, school_fee, govt_rto_fee, includes_licence_support")
+    .eq("id", course_id)
+    .maybeSingle();
+
+  if (courseRes.error) {
+    if (courseRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid course ID format.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, courseRes.error.message, "DB_ERROR");
+  }
+  const course = courseRes.data;
+  if (!course) throw new AppError(404, "Course not found.", "NOT_FOUND");
+
+  // Prevent duplicate active enrollment for the same course.
+  const duplicateRes = await supabase
+    .from("enrollments")
+    .select("id")
+    .eq("learner_id", learner_id)
+    .eq("course_id", course_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+
+  if (duplicateRes.error) throw new AppError(500, duplicateRes.error.message, "DB_ERROR");
+  if (duplicateRes.data) {
+    throw new AppError(
+      409,
+      "This learner already has an active enrollment for the selected course.",
+      "ALREADY_ENROLLED"
+    );
+  }
+
+  // Insert enrollment row.
+  const enrollmentDate = start_date || new Date().toISOString().slice(0, 10);
+  const enrollmentRes = await supabase
+    .from("enrollments")
+    .insert({
+      learner_id,
+      course_id,
+      status: "ACTIVE",
+      total_lessons: course.total_lessons,
+      lessons_completed: 0,
+      lessons_remaining: course.total_lessons,
+      extra_lessons_taken: 0,
+      start_date: enrollmentDate,
+    })
+    .select(
+      "id, learner_id, course_id, status, total_lessons, lessons_completed, lessons_remaining, extra_lessons_taken, start_date, completed_at, created_at, learner:learners(id, kyc_verified, user:users!learners_user_id_fkey(id, full_name, phone, email)), course:courses(id, name, code, school_fee, govt_rto_fee, total_lessons)"
+    )
+    .single();
+
+  if (enrollmentRes.error) throw new AppError(500, enrollmentRes.error.message, "DB_ERROR");
+  const enrollment = enrollmentRes.data;
+
+  // Create initial GST-split invoice (18% GST on school fee, 0% GST on govt RTO fee).
+  let invoice = null;
+  if (create_invoice) {
+    const amounts = calculateGstInvoice(course.school_fee, course.govt_rto_fee);
+    const dueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const invoiceRes = await supabase
+      .from("invoices")
+      .insert({
+        invoice_number: buildInvoiceNumber(),
+        learner_id,
+        enrollment_id: enrollment.id,
+        school_fee: amounts.school_fee,
+        cgst_amount: amounts.cgst_amount,
+        sgst_amount: amounts.sgst_amount,
+        govt_rto_fee: amounts.govt_rto_fee,
+        total_amount: amounts.total_amount,
+        amount_paid: 0,
+        balance_due: amounts.total_amount,
+        status: "UNPAID",
+        due_date: dueDate,
+      })
+      .select("*")
+      .single();
+
+    if (invoiceRes.error) throw new AppError(500, invoiceRes.error.message, "DB_ERROR");
+    invoice = invoiceRes.data;
+  }
+
+  // Create initial RTO licence application if the course includes licence support.
+  let licenceApplication = null;
+  if (course.includes_licence_support) {
+    const licenceRes = await supabase
+      .from("licence_applications")
+      .insert({
+        learner_id,
+        enrollment_id: enrollment.id,
+        stage: "DOCUMENTS_PENDING",
+      })
+      .select("*")
+      .single();
+
+    if (licenceRes.error) throw new AppError(500, licenceRes.error.message, "DB_ERROR");
+    licenceApplication = licenceRes.data;
+  }
+
+  return {
+    enrollment,
+    invoice,
+    licence_application: licenceApplication,
+  };
+}
+
+export async function updateAdmissionStatus(enrollmentId, status) {
+  const updates = { status };
+  if (status === "COMPLETED") {
+    updates.completed_at = new Date().toISOString();
+  } else {
+    updates.completed_at = null;
+  }
+
+  const result = await supabase
+    .from("enrollments")
+    .update(updates)
+    .eq("id", enrollmentId)
+    .select(
+      "id, learner_id, course_id, status, total_lessons, lessons_completed, lessons_remaining, extra_lessons_taken, start_date, completed_at, created_at, learner:learners(id, kyc_verified, user:users!learners_user_id_fkey(id, full_name, phone, email)), course:courses(id, name, code, school_fee, govt_rto_fee, total_lessons)"
+    )
+    .maybeSingle();
+
+  if (result.error) {
+    if (result.error.code === "22P02") {
+      throw new AppError(400, "Invalid enrollment ID format.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, result.error.message, "DB_ERROR");
+  }
+
+  if (!result.data) {
+    throw new AppError(404, "Admission / enrollment not found.", "NOT_FOUND");
+  }
+
+  return result.data;
+}
+
+// ============================================================================
+// 6. TIMETABLE MODULE (List, Create Lesson Slot, Update Lesson Status)
+// ============================================================================
+export async function getTimetable({ date = "", status = "" } = {}) {
+  let lessonsQuery = supabase
+    .from("lessons")
+    .select(
+      `
+      id, enrollment_id, learner_id, instructor_id, vehicle_id,
+      lesson_kind, status, start_time, end_time, duration_mins,
+      pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
+      cancelled_at, cancellation_reason, created_at, updated_at,
+      learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
+      instructor:instructors(id, shift, user:users!instructors_user_id_fkey(id, full_name, phone)),
+      vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
+      enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code))
+      `
+    )
+    .order("start_time", { ascending: true });
+
+  if (date !== "") {
+    const startOfDay = `${date}T00:00:00.000Z`;
+    const endOfDay = `${date}T23:59:59.999Z`;
+    lessonsQuery = lessonsQuery.gte("start_time", startOfDay).lte("start_time", endOfDay);
+  }
+
+  if (status !== "" && status !== "ALL") {
+    lessonsQuery = lessonsQuery.eq("status", status);
+  }
+
+  const [lessonsRes, learnersRes, instructorsRes, vehiclesRes] = await Promise.all([
+    lessonsQuery,
+    supabase
+      .from("learners")
+      .select(
+        "id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(full_name, phone), enrollments(id, status, course:courses(name))"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("instructors")
+      .select("id, staff_kind, shift, is_on_leave, user:users!instructors_user_id_fkey(full_name, phone)")
+      .eq("staff_kind", "INSTRUCTOR")
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("vehicles")
+      .select("id, code, model_name, registration_no, vehicle_kind, status")
+      .order("code", { ascending: true }),
+  ]);
+
+  if (lessonsRes.error) throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
+  if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
+  if (instructorsRes.error) throw new AppError(500, instructorsRes.error.message, "DB_ERROR");
+  if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
+
+  const learners = (learnersRes.data || []).map((row) => {
+    const activeEnrollment = (row.enrollments || []).find((e) => e.status === "ACTIVE") || null;
+    return {
+      id: row.id,
+      full_name: row.user?.full_name || "Unknown",
+      phone: row.user?.phone || "",
+      pickup_address: row.pickup_address || "",
+      needs_pickup: Boolean(row.needs_pickup),
+      active_enrollment_id: activeEnrollment?.id || null,
+      course_name: activeEnrollment?.course?.name || null,
+    };
+  });
+
+  const instructors = (instructorsRes.data || []).map((row) => ({
+    id: row.id,
+    full_name: row.user?.full_name || "Unknown",
+    phone: row.user?.phone || "",
+    shift: row.shift,
+    is_on_leave: Boolean(row.is_on_leave),
+  }));
+
+  return {
+    lessons: lessonsRes.data || [],
+    options: {
+      learners,
+      instructors,
+      vehicles: vehiclesRes.data || [],
+    },
+  };
+}
+
+export async function createLessonSlot(data) {
+  const startDate = new Date(data.start_time);
+  if (Number.isNaN(startDate.getTime())) {
+    throw new AppError(400, "Invalid lesson start time.", "VALIDATION_ERROR");
+  }
+
+  const durationMins = Number(data.duration_mins || 45);
+  if (!Number.isFinite(durationMins) || durationMins <= 0 || durationMins > 240) {
+    throw new AppError(400, "Duration must be between 1 and 240 minutes.", "VALIDATION_ERROR");
+  }
+
+  const endDate = new Date(startDate.getTime() + durationMins * 60 * 1000);
+
+  // Auto-attach active enrollment if caller did not pass enrollment_id.
+  let enrollmentId = data.enrollment_id || null;
+  if (!enrollmentId && data.lesson_kind !== "TRIAL") {
+    const activeRes = await supabase
+      .from("enrollments")
+      .select("id")
+      .eq("learner_id", data.learner_id)
+      .eq("status", "ACTIVE")
+      .limit(1)
+      .maybeSingle();
+
+    if (activeRes.error) throw new AppError(500, activeRes.error.message, "DB_ERROR");
+    enrollmentId = activeRes.data?.id || null;
+  }
+
+  const pickupAddress =
+    data.pickup_address && String(data.pickup_address).trim() !== ""
+      ? String(data.pickup_address).trim()
+      : null;
+
+  const insertRes = await supabase
+    .from("lessons")
+    .insert({
+      enrollment_id: enrollmentId,
+      learner_id: data.learner_id,
+      instructor_id: data.instructor_id,
+      vehicle_id: data.vehicle_id,
+      lesson_kind: data.lesson_kind || "REGULAR",
+      status: "SCHEDULED",
+      start_time: startDate.toISOString(),
+      end_time: endDate.toISOString(),
+      duration_mins: durationMins,
+      pickup_required: Boolean(data.pickup_required),
+      pickup_address: pickupAddress,
+      is_extra_lesson: data.lesson_kind === "EXTRA",
+    })
+    .select(
+      `
+      id, enrollment_id, learner_id, instructor_id, vehicle_id,
+      lesson_kind, status, start_time, end_time, duration_mins,
+      pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
+      cancelled_at, cancellation_reason, created_at, updated_at,
+      learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
+      instructor:instructors(id, shift, user:users!instructors_user_id_fkey(id, full_name, phone)),
+      vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
+      enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code))
+      `
+    )
+    .single();
+
+  if (insertRes.error) {
+    if (insertRes.error.code === "23P01") {
+      throw new AppError(
+        409,
+        "This instructor or vehicle is already booked during the selected time slot.",
+        "BOOKING_CONFLICT"
+      );
+    }
+    if (insertRes.error.code === "23503" || insertRes.error.code === "22P02") {
+      throw new AppError(
+        400,
+        "Please select a valid learner, instructor, and vehicle.",
+        "VALIDATION_ERROR"
+      );
+    }
+    throw new AppError(500, insertRes.error.message, "DB_ERROR");
+  }
+
+  return insertRes.data;
+}
+
+export async function updateLessonStatus(lessonId, { status, cancellation_reason }) {
+  const updates = {
+    status,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (status === "CANCELLED" || status === "LATE_CANCELLED") {
+    updates.cancelled_at = new Date().toISOString();
+    updates.cancellation_reason =
+      cancellation_reason && String(cancellation_reason).trim() !== ""
+        ? String(cancellation_reason).trim()
+        : null;
+  }
+
+  const result = await supabase
+    .from("lessons")
+    .update(updates)
+    .eq("id", lessonId)
+    .select(
+      `
+      id, enrollment_id, learner_id, instructor_id, vehicle_id,
+      lesson_kind, status, start_time, end_time, duration_mins,
+      pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
+      cancelled_at, cancellation_reason, created_at, updated_at,
+      learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
+      instructor:instructors(id, shift, user:users!instructors_user_id_fkey(id, full_name, phone)),
+      vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
+      enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code))
+      `
+    )
+    .maybeSingle();
+
+  if (result.error) {
+    if (result.error.code === "22P02") {
+      throw new AppError(400, "Invalid lesson ID format.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, result.error.message, "DB_ERROR");
+  }
+
+  if (!result.data) {
+    throw new AppError(404, "Lesson not found.", "NOT_FOUND");
+  }
+
+  return result.data;
+}
+
+// ============================================================================
+// 7. LICENCE TRACKING MODULE (List & Update LLR/DL Status and Dates)
+// ============================================================================
+export async function getLicenceApplications({ stage = "" } = {}) {
+  let query = supabase
+    .from("licence_applications")
+    .select(
+      `
+      id, learner_id, enrollment_id, stage, rto_office,
+      ll_application_no, ll_number, ll_issue_date, dl_eligible_date,
+      ll_expiry_date, dl_test_date, test_vehicle_id, dl_number,
+      attempt_count, notes, created_at, updated_at,
+      learner:learners(id, has_existing_ll, kyc_verified, user:users!learners_user_id_fkey(id, full_name, phone, email)),
+      enrollment:enrollments(id, status, course:courses(name, code)),
+      test_vehicle:vehicles(id, code, model_name, registration_no)
+      `
+    )
+    .order("updated_at", { ascending: false });
+
+  if (stage !== "" && stage !== "ALL") {
+    query = query.eq("stage", stage);
+  }
+
+  const [licencesRes, vehiclesRes] = await Promise.all([
+    query,
+    supabase
+      .from("vehicles")
+      .select("id, code, model_name, registration_no, vehicle_kind")
+      .order("code", { ascending: true }),
+  ]);
+
+  if (licencesRes.error) throw new AppError(500, licencesRes.error.message, "DB_ERROR");
+  if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
+
+  return {
+    licences: licencesRes.data || [],
+    vehicles: vehiclesRes.data || [],
+  };
+}
+
+export async function updateLicenceApplication(id, data = {}) {
+  const updates = {};
+
+  if (Object.prototype.hasOwnProperty.call(data, "stage")) {
+    updates.stage = data.stage;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "rto_office")) {
+    const cleanOffice = String(data.rto_office || "").trim();
+    if (cleanOffice !== "") {
+      updates.rto_office = cleanOffice;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "ll_application_no")) {
+    updates.ll_application_no =
+      data.ll_application_no && String(data.ll_application_no).trim() !== ""
+        ? String(data.ll_application_no).trim()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "ll_number")) {
+    updates.ll_number =
+      data.ll_number && String(data.ll_number).trim() !== ""
+        ? String(data.ll_number).trim()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "ll_issue_date")) {
+    if (data.ll_issue_date && String(data.ll_issue_date).trim() !== "") {
+      const issueDate = String(data.ll_issue_date).trim();
+      updates.ll_issue_date = issueDate;
+      // Auto-calculate 30-day DL eligibility and 6-month LL expiry dates.
+      const computed = computeLicenceDates(issueDate);
+      updates.dl_eligible_date = computed.dl_eligible_date;
+      updates.ll_expiry_date = computed.ll_expiry_date;
+    } else {
+      updates.ll_issue_date = null;
+      updates.dl_eligible_date = null;
+      updates.ll_expiry_date = null;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "dl_eligible_date")) {
+    updates.dl_eligible_date =
+      data.dl_eligible_date && String(data.dl_eligible_date).trim() !== ""
+        ? String(data.dl_eligible_date).trim()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "ll_expiry_date")) {
+    updates.ll_expiry_date =
+      data.ll_expiry_date && String(data.ll_expiry_date).trim() !== ""
+        ? String(data.ll_expiry_date).trim()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "dl_test_date")) {
+    updates.dl_test_date =
+      data.dl_test_date && String(data.dl_test_date).trim() !== ""
+        ? new Date(data.dl_test_date).toISOString()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "test_vehicle_id")) {
+    updates.test_vehicle_id =
+      data.test_vehicle_id && String(data.test_vehicle_id).trim() !== ""
+        ? String(data.test_vehicle_id).trim()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "dl_number")) {
+    updates.dl_number =
+      data.dl_number && String(data.dl_number).trim() !== ""
+        ? String(data.dl_number).trim()
+        : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "attempt_count")) {
+    updates.attempt_count = Number(data.attempt_count);
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "notes")) {
+    updates.notes =
+      data.notes && String(data.notes).trim() !== "" ? String(data.notes).trim() : null;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw new AppError(400, "No valid licence fields provided to update.", "VALIDATION_ERROR");
+  }
+
+  updates.updated_at = new Date().toISOString();
+
+  const result = await supabase
+    .from("licence_applications")
+    .update(updates)
+    .eq("id", id)
+    .select(
+      `
+      id, learner_id, enrollment_id, stage, rto_office,
+      ll_application_no, ll_number, ll_issue_date, dl_eligible_date,
+      ll_expiry_date, dl_test_date, test_vehicle_id, dl_number,
+      attempt_count, notes, created_at, updated_at,
+      learner:learners(id, has_existing_ll, kyc_verified, user:users!learners_user_id_fkey(id, full_name, phone, email)),
+      enrollment:enrollments(id, status, course:courses(name, code)),
+      test_vehicle:vehicles(id, code, model_name, registration_no)
+      `
+    )
+    .maybeSingle();
+
+  if (result.error) {
+    if (result.error.code === "22P02" || result.error.code === "23503") {
+      throw new AppError(400, "Invalid licence application ID or vehicle ID.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, result.error.message, "DB_ERROR");
+  }
+
+  if (!result.data) {
+    throw new AppError(404, "Licence application not found.", "NOT_FOUND");
+  }
+
+  return result.data;
+}
+
+// ============================================================================
+// 8. PAYMENTS MODULE (List Invoices/Payments & Record New Payment)
+// ============================================================================
+export async function getPaymentsOverview({ learner_id = "", status = "" } = {}) {
+  let invoicesQuery = supabase
+    .from("invoices")
+    .select(
+      `
+      id, invoice_number, learner_id, enrollment_id,
+      school_fee, cgst_amount, sgst_amount, govt_rto_fee,
+      total_amount, amount_paid, balance_due, status, due_date, created_at, updated_at,
+      learner:learners(id, user:users!learners_user_id_fkey(id, full_name, phone, email)),
+      enrollment:enrollments(id, status, course:courses(name, code)),
+      payments(id, invoice_id, amount, method, reference_no, received_by_user_id, paid_at)
+      `
+    )
+    .order("created_at", { ascending: false });
+
+  if (learner_id !== "") {
+    invoicesQuery = invoicesQuery.eq("learner_id", learner_id);
+  }
+  if (status !== "" && status !== "ALL") {
+    invoicesQuery = invoicesQuery.eq("status", status);
+  }
+
+  const [invoicesRes, learnersRes] = await Promise.all([
+    invoicesQuery,
+    supabase
+      .from("learners")
+      .select("id, user:users!learners_user_id_fkey(full_name, phone)")
+      .order("created_at", { ascending: false }),
+  ]);
+
+  if (invoicesRes.error) {
+    if (invoicesRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid learner ID filter.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, invoicesRes.error.message, "DB_ERROR");
+  }
+  if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
+
+  const invoices = invoicesRes.data || [];
+
+  // Flatten payment receipts from the returned invoices, newest first.
+  const payments = invoices
+    .flatMap((invoice) =>
+      (invoice.payments || []).map((payment) => ({
+        ...payment,
+        invoice_number: invoice.invoice_number,
+        learner_name: invoice.learner?.user?.full_name || "Unknown",
+        learner_phone: invoice.learner?.user?.phone || "",
+      }))
+    )
+    .sort((a, b) => new Date(b.paid_at).getTime() - new Date(a.paid_at).getTime());
+
+  const learners = (learnersRes.data || []).map((row) => ({
+    id: row.id,
+    full_name: row.user?.full_name || "Unknown",
+    phone: row.user?.phone || "",
+  }));
+
+  return {
+    invoices,
+    payments,
+    learners,
+  };
+}
+
+export async function recordPayment({ invoice_id, amount, method, reference_no }, staffUserId) {
+  const invoiceRes = await supabase
+    .from("invoices")
+    .select("*")
+    .eq("id", invoice_id)
+    .maybeSingle();
+
+  if (invoiceRes.error) {
+    if (invoiceRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid invoice ID format.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, invoiceRes.error.message, "DB_ERROR");
+  }
+
+  const invoice = invoiceRes.data;
+  if (!invoice) {
+    throw new AppError(404, "Invoice not found.", "NOT_FOUND");
+  }
+
+  const numericAmount = Number(amount);
+  const currentBalance = Number(invoice.balance_due);
+  if (currentBalance <= 0 || invoice.status === "PAID") {
+    throw new AppError(409, "This invoice is already fully paid.", "ALREADY_PAID");
+  }
+  if (numericAmount > currentBalance + 0.01) {
+    throw new AppError(
+      400,
+      `Payment amount cannot exceed remaining balance of ₹${currentBalance.toFixed(2)}.`,
+      "VALIDATION_ERROR"
+    );
+  }
+
+  const paymentInsert = await supabase
+    .from("payments")
+    .insert({
+      invoice_id,
+      amount: Number(numericAmount.toFixed(2)),
+      method,
+      reference_no:
+        reference_no && String(reference_no).trim() !== ""
+          ? String(reference_no).trim()
+          : null,
+      received_by_user_id: staffUserId || null,
+    })
+    .select("*")
+    .single();
+
+  if (paymentInsert.error) throw new AppError(500, paymentInsert.error.message, "DB_ERROR");
+
+  const newAmountPaid = Number((Number(invoice.amount_paid) + numericAmount).toFixed(2));
+  const rawBalance = Number(invoice.total_amount) - newAmountPaid;
+  const newBalanceDue = rawBalance <= 0.01 ? 0 : Number(rawBalance.toFixed(2));
+  const newStatus = newBalanceDue === 0 ? "PAID" : "PARTIAL";
+
+  const invoiceUpdate = await supabase
+    .from("invoices")
+    .update({
+      amount_paid: newAmountPaid,
+      balance_due: newBalanceDue,
+      status: newStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", invoice.id)
+    .select(
+      `
+      id, invoice_number, learner_id, enrollment_id,
+      school_fee, cgst_amount, sgst_amount, govt_rto_fee,
+      total_amount, amount_paid, balance_due, status, due_date, created_at, updated_at,
+      learner:learners(id, user:users!learners_user_id_fkey(id, full_name, phone, email)),
+      enrollment:enrollments(id, status, course:courses(name, code)),
+      payments(id, invoice_id, amount, method, reference_no, received_by_user_id, paid_at)
+      `
+    )
+    .single();
+
+  if (invoiceUpdate.error) throw new AppError(500, invoiceUpdate.error.message, "DB_ERROR");
+
+  return {
+    payment: paymentInsert.data,
+    invoice: invoiceUpdate.data,
+  };
 }
