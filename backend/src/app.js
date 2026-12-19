@@ -20,6 +20,23 @@ export function createApp() {
   );
   app.use(express.json());
 
+  app.get("/", (_req, res) => {
+    res.json({
+      status: "ok",
+      service: env.appName,
+      health: "/health",
+      api_prefix: env.apiV1Prefix,
+      routes: [
+        "/api/v1/auth",
+        "/api/v1/admin",
+        "/api/v1/learner",
+        "/api/v1/instructor",
+        "/api/v1/staff",
+        "/api/v1/parent",
+      ],
+    });
+  });
+
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: env.appName });
   });
