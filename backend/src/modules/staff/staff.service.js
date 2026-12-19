@@ -183,6 +183,9 @@ export async function convertEnquiryToLearner(enquiryId) {
     .maybeSingle();
 
   if (enquiryResult.error) {
+    if (enquiryResult.error.code === "22P02") {
+      throw new AppError(400, "Invalid enquiry ID format.", "VALIDATION_ERROR");
+    }
     throw new AppError(500, enquiryResult.error.message, "DB_ERROR");
   }
 
@@ -441,6 +444,9 @@ function formatLearnerRecord(row) {
 function throwLearnerDbError(error) {
   if (error.code === "22P02") {
     throw new AppError(400, "Invalid learner ID format.", "VALIDATION_ERROR");
+  }
+  if (error.code === "22008" || error.code === "22007") {
+    throw new AppError(400, "Invalid date value.", "VALIDATION_ERROR");
   }
   throw new AppError(500, error.message, "DB_ERROR");
 }

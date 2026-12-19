@@ -26,6 +26,18 @@ import {
 const ALLOWED_SOURCES = ["CALL", "WALK_IN", "WHATSAPP", "WEBSITE"];
 const ALLOWED_VEHICLE_KINDS = ["CAR", "SCOOTER"];
 
+// Strict calendar date validator (rejects impossible dates like 2026-02-30 or 2025-13-45).
+function isValidCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
 // GET /api/v1/staff/dashboard
 export async function dashboard(_req, res, next) {
   try {
@@ -203,10 +215,10 @@ export async function editLearner(req, res, next) {
     if (Object.prototype.hasOwnProperty.call(body, "date_of_birth")) {
       if (body.date_of_birth !== null && body.date_of_birth !== "") {
         const dob = String(body.date_of_birth).trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+        if (!isValidCalendarDate(dob)) {
           throw new AppError(
             400,
-            "Date of birth must be in YYYY-MM-DD format.",
+            "Date of birth must be a valid calendar date in YYYY-MM-DD format.",
             "VALIDATION_ERROR"
           );
         }
@@ -280,8 +292,12 @@ export async function addAdmission(req, res, next) {
     if (courseId === "") {
       throw new AppError(400, "Course is required.", "VALIDATION_ERROR");
     }
-    if (startDate !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
-      throw new AppError(400, "Start date must be in YYYY-MM-DD format.", "VALIDATION_ERROR");
+    if (startDate !== "" && !isValidCalendarDate(startDate)) {
+      throw new AppError(
+        400,
+        "Start date must be a valid calendar date in YYYY-MM-DD format.",
+        "VALIDATION_ERROR"
+      );
     }
 
     const createInvoice =
@@ -357,8 +373,12 @@ export async function listTimetable(req, res, next) {
     const status =
       typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
 
-    if (date !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new AppError(400, "Date filter must be in YYYY-MM-DD format.", "VALIDATION_ERROR");
+    if (date !== "" && !isValidCalendarDate(date)) {
+      throw new AppError(
+        400,
+        "Date filter must be a valid calendar date in YYYY-MM-DD format.",
+        "VALIDATION_ERROR"
+      );
     }
     if (status !== "" && status !== "ALL" && !ALLOWED_LESSON_STATUSES.includes(status)) {
       throw new AppError(400, "Invalid lesson status filter.", "VALIDATION_ERROR");
@@ -496,10 +516,10 @@ export async function editLicenceTracking(req, res, next) {
       if (Object.prototype.hasOwnProperty.call(body, field)) {
         if (body[field] !== null && body[field] !== "") {
           const val = String(body[field]).trim();
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+          if (!isValidCalendarDate(val)) {
             throw new AppError(
               400,
-              `${field} must be in YYYY-MM-DD format.`,
+              `${field} must be a valid calendar date in YYYY-MM-DD format.`,
               "VALIDATION_ERROR"
             );
           }
