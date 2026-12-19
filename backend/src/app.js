@@ -1,0 +1,46 @@
+import express from "express";
+import cors from "cors";
+import { env } from "./config/env.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { adminRoutes } from "./modules/admin/admin.routes.js";
+import { learnerRoutes } from "./modules/learner/learner.routes.js";
+import { instructorRoutes } from "./modules/instructor/instructor.routes.js";
+import { staffRoutes } from "./modules/staff/staff.routes.js";
+import { parentRoutes } from "./modules/parent/parent.routes.js";
+
+export function createApp() {
+  const app = express();
+
+  app.use(
+    cors({
+      origin: env.corsOrigins,
+      credentials: true,
+    })
+  );
+  app.use(express.json());
+
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", service: env.appName });
+  });
+
+  // Modular Team Routers
+  app.use(`${env.apiV1Prefix}/auth`, authRoutes);
+  app.use(`${env.apiV1Prefix}/admin`, adminRoutes); // Nandana
+  app.use(`${env.apiV1Prefix}/learner`, learnerRoutes); // Sooraj
+  app.use(`${env.apiV1Prefix}/instructor`, instructorRoutes); // Surya
+  app.use(`${env.apiV1Prefix}/staff`, staffRoutes); // Vrindha
+  app.use(`${env.apiV1Prefix}/parent`, parentRoutes); // Vrindha
+
+  app.use((_req, res) => {
+    res.status(404).json({
+      success: false,
+      detail: "Route not found",
+      error: { code: "NOT_FOUND", detail: "Route not found" },
+    });
+  });
+
+  app.use(errorHandler);
+
+  return app;
+}
