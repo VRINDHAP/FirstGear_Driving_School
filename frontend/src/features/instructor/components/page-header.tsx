@@ -1,9 +1,5 @@
 import type { ReactNode } from "react";
 
-/**
- * Standard page header used by every instructor page:
- * title + one-line subtitle on the left, at most one primary action on the right.
- */
 export function PageHeader({
   title,
   subtitle,
@@ -14,10 +10,10 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 border-b border-zinc-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
-        <p className="text-sm text-slate-600">{subtitle}</p>
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-950">{title}</h1>
+        <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>
       </div>
       {action}
     </div>

@@ -50,7 +50,7 @@ export default function InstructorTimetablePage() {
         action={
           <Link
             href="/instructor/breakdowns"
-            className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-900 hover:bg-slate-50"
+            className="inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-950 hover:bg-zinc-50"
           >
             Report Breakdown
           </Link>
@@ -71,7 +71,7 @@ export default function InstructorTimetablePage() {
           {selected && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-slate-900">Selected lesson</h2>
+                <h2 className="text-lg font-semibold text-zinc-950">Selected lesson</h2>
                 <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)} aria-label="Close details">
                   <X className="h-4 w-4" />
                 </Button>

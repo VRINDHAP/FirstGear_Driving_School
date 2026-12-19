@@ -37,9 +37,9 @@ function useDebounced<T>(value: T, delayMs = 350): T {
 
 /** Bar colour follows the plan palette: amber = weak (<3), emerald = strong (>=4), blue = in between. */
 function barColour(avg: number): string {
-  if (avg < 3) return "bg-amber-500";
-  if (avg >= 4) return "bg-emerald-500";
-  return "bg-blue-600";
+  if (avg < 3) return "bg-zinc-500";
+  if (avg >= 4) return "bg-zinc-950";
+  return "bg-zinc-950";
 }
 
 export default function InstructorLearnersPage() {
@@ -58,14 +58,14 @@ export default function InstructorLearnersPage() {
       />
 
       <div className="relative max-w-xl">
-        <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
+        <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-zinc-400" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by name or phone number"
           aria-label="Search learners"
-          className="h-12 w-full rounded-md border border-slate-300 bg-white pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+          className="h-12 w-full rounded-md border border-zinc-300 bg-white pl-10 pr-3 text-base text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
         />
       </div>
 
@@ -94,19 +94,19 @@ export default function InstructorLearnersPage() {
                   className={cn(
                     "flex w-full items-center justify-between gap-3 rounded-lg border bg-white p-4 text-left shadow-sm transition-colors",
                     selectedId === learner.learner_id
-                      ? "border-blue-600 ring-2 ring-blue-600"
-                      : "border-slate-200 hover:bg-slate-50"
+                      ? "border-zinc-950 ring-2 ring-zinc-950"
+                      : "border-zinc-200 hover:bg-zinc-50"
                   )}
                 >
                   <span>
-                    <span className="block text-base font-semibold text-slate-900">{learner.full_name}</span>
-                    <span className="block text-xs text-slate-500">{learner.course_name}</span>
-                    <span className="block text-xs tabular-nums text-slate-500">
+                    <span className="block text-base font-semibold text-zinc-950">{learner.full_name}</span>
+                    <span className="block text-xs text-zinc-500">{learner.course_name}</span>
+                    <span className="block text-xs tabular-nums text-zinc-500">
                       {learner.lessons_completed} done · {learner.lessons_remaining} left
                     </span>
                   </span>
                   {learner.latest_rating !== null && (
-                    <Badge variant="outline" className="border-slate-200 bg-slate-100 px-3 py-1 tabular-nums text-slate-700">
+                    <Badge variant="outline" className="border-zinc-200 bg-zinc-100 px-3 py-1 tabular-nums text-zinc-700">
                       Last {learner.latest_rating}/5
                     </Badge>
                   )}
@@ -132,14 +132,14 @@ export default function InstructorLearnersPage() {
 
             {history.data && selectedId && (
               <div className="space-y-4">
-                <Card className="border-slate-200 bg-white shadow-sm">
+                <Card className="border-zinc-200 bg-white shadow-sm">
                   <CardContent className="space-y-3 p-5">
                     <div>
-                      <h2 className="text-xl font-semibold text-slate-900">{history.data.full_name}</h2>
-                      <p className="text-sm text-slate-600">{history.data.course_name}</p>
+                      <h2 className="text-xl font-semibold text-zinc-950">{history.data.full_name}</h2>
+                      <p className="text-sm text-zinc-600">{history.data.course_name}</p>
                       <a
                         href={`tel:${history.data.phone}`}
-                        className="mt-1 inline-flex items-center gap-1.5 text-sm tabular-nums text-blue-600 hover:underline"
+                        className="mt-1 inline-flex items-center gap-1.5 text-sm tabular-nums text-zinc-950 hover:underline"
                       >
                         <Phone className="h-4 w-4" />
                         {history.data.phone}
@@ -153,7 +153,7 @@ export default function InstructorLearnersPage() {
                           "px-3 py-1 text-xs font-semibold",
                           history.data.quiz_ready
                             ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                            : "border-slate-200 bg-slate-100 text-slate-700"
+                            : "border-zinc-200 bg-zinc-100 text-zinc-700"
                         )}
                       >
                         {history.data.quiz_ready
@@ -162,7 +162,7 @@ export default function InstructorLearnersPage() {
                             ? `Quiz best ${history.data.best_quiz_score}% — not ready yet`
                             : "No quiz attempts yet"}
                       </Badge>
-                      <Badge variant="outline" className="border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold tabular-nums text-slate-700">
+                      <Badge variant="outline" className="border-zinc-200 bg-zinc-100 px-3 py-1 text-xs font-semibold tabular-nums text-zinc-700">
                         {history.data.lessons_completed} done · {history.data.lessons_remaining} left
                       </Badge>
                     </div>
@@ -178,20 +178,20 @@ export default function InstructorLearnersPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-slate-200 bg-white shadow-sm">
+                <Card className="border-zinc-200 bg-white shadow-sm">
                   <CardContent className="space-y-3 p-5">
-                    <h3 className="text-sm font-semibold text-slate-700">Skill averages</h3>
+                    <h3 className="text-sm font-semibold text-zinc-700">Skill averages</h3>
                     {SKILLS.map(({ key, label }) => {
                       const avg = history.data.skill_averages[key];
                       return (
                         <div key={key} className="space-y-1">
                           <div className="flex items-center justify-between text-sm">
-                            <span className="font-medium text-slate-900">{label}</span>
-                            <span className="tabular-nums text-slate-600">
+                            <span className="font-medium text-zinc-950">{label}</span>
+                            <span className="tabular-nums text-zinc-600">
                               {avg !== null ? `${avg.toFixed(1)} / 5` : "Not rated yet"}
                             </span>
                           </div>
-                          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                          <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
                             {avg !== null && (
                               <div
                                 className={cn("h-full rounded-full", barColour(avg))}
@@ -205,25 +205,25 @@ export default function InstructorLearnersPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-slate-200 bg-white shadow-sm">
+                <Card className="border-zinc-200 bg-white shadow-sm">
                   <CardContent className="space-y-3 p-5">
-                    <h3 className="text-sm font-semibold text-slate-700">Recent lessons</h3>
+                    <h3 className="text-sm font-semibold text-zinc-700">Recent lessons</h3>
                     {history.data.logs.length === 0 ? (
-                      <p className="text-sm text-slate-500">No lessons have been logged yet.</p>
+                      <p className="text-sm text-zinc-500">No lessons have been logged yet.</p>
                     ) : (
                       history.data.logs.slice(0, 5).map((log) => (
-                        <div key={log.id} className="rounded-md border border-slate-200 p-3 text-sm">
-                          <div className="flex items-center justify-between text-xs text-slate-500">
+                        <div key={log.id} className="rounded-md border border-zinc-200 p-3 text-sm">
+                          <div className="flex items-center justify-between text-xs text-zinc-500">
                             <span>
                               {formatIstDate(log.created_at)} · {log.instructor_name}
                             </span>
-                            <span className="text-base font-bold tabular-nums text-slate-900">
+                            <span className="text-base font-bold tabular-nums text-zinc-950">
                               {log.overall_rating}/5
                             </span>
                           </div>
-                          {log.instructor_notes && <p className="mt-1 text-slate-800">{log.instructor_notes}</p>}
+                          {log.instructor_notes && <p className="mt-1 text-zinc-800">{log.instructor_notes}</p>}
                           {log.next_lesson_focus && (
-                            <p className="mt-1 text-xs text-slate-500">Next focus: {log.next_lesson_focus}</p>
+                            <p className="mt-1 text-xs text-zinc-500">Next focus: {log.next_lesson_focus}</p>
                           )}
                         </div>
                       ))

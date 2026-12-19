@@ -3,17 +3,14 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { AlertPrismSvg, CardDotPattern } from "@/features/instructor/components/card-svgs";
 import { AvailabilityBadge } from "@/features/instructor/components/status-badge";
 import { InlineError } from "@/features/instructor/components/state-views";
 import { useUpdateAvailability } from "@/features/instructor/hooks/use-instructor-availability";
 import type { AvailabilityUpdateResponse } from "@/features/instructor/types";
 import { formatIstDateTime } from "@/features/instructor/utils";
+import { cn } from "@/lib/utils";
 
-/**
- * Sick-leave card. Marking leave alerts Admin/Staff and lists the upcoming lessons that now
- * need another instructor, so the instructor sees exactly what their absence affects.
- */
 export function AvailabilityToggle({
   isOnLeave,
   leaveNote,
@@ -22,7 +19,6 @@ export function AvailabilityToggle({
   leaveNote: string | null;
 }) {
   const [note, setNote] = useState("");
-  // Result of the last "go on leave" action, used to show the affected lessons.
   const [lastResult, setLastResult] = useState<AvailabilityUpdateResponse | null>(null);
   const mutation = useUpdateAvailability();
 
@@ -40,25 +36,43 @@ export function AvailabilityToggle({
   };
 
   return (
-    <Card className="border-slate-200 bg-white shadow-sm">
-      <CardContent className="space-y-4 p-5">
+    <div
+      className={cn(
+        "fg-card relative overflow-hidden rounded-xl border p-5 shadow-sm",
+        isOnLeave ? "border-zinc-950 bg-zinc-950 text-white" : "border-zinc-200 bg-white text-zinc-950"
+      )}
+    >
+      {isOnLeave && <CardDotPattern className="text-white/10" />}
+
+      <div className="relative space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-3">
-              <h2 className="text-base font-semibold text-slate-900">My Availability</h2>
-              <AvailabilityBadge isOnLeave={isOnLeave} />
+          <div className="flex items-start gap-3">
+            <div className={cn("hidden shrink-0 sm:block", isOnLeave ? "text-white/40" : "text-zinc-900/20")}>
+              <AlertPrismSvg className="h-11 w-11" />
             </div>
-            <p className="text-sm text-slate-600">
-              {isOnLeave
-                ? `${leaveNote ?? "On leave"} — the office has been told. You cannot start lessons.`
-                : "You are available. Mark sick leave if you cannot teach today."}
-            </p>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-base font-semibold tracking-tight">My Availability</h2>
+                <AvailabilityBadge isOnLeave={isOnLeave} />
+              </div>
+              <p className={cn("text-sm", isOnLeave ? "text-zinc-300" : "text-zinc-600")}>
+                {isOnLeave
+                  ? `${leaveNote ?? "On leave"} — the office has been notified. You cannot start lessons.`
+                  : "You are available for lessons. Mark sick leave if you cannot teach today."}
+              </p>
+            </div>
           </div>
+
           <Button
-            variant={isOnLeave ? "default" : "outline"}
+            variant={isOnLeave ? "secondary" : "outline"}
             onClick={handleToggle}
             disabled={mutation.isPending}
-            className={isOnLeave ? "min-h-11 bg-blue-600 text-white hover:bg-blue-700" : "min-h-11"}
+            className={cn(
+              "fg-press min-h-11 shrink-0 rounded-lg font-medium",
+              isOnLeave
+                ? "bg-white text-zinc-950 hover:bg-zinc-200"
+                : "border-zinc-300 bg-white text-zinc-950 hover:bg-zinc-950 hover:text-white"
+            )}
           >
             {mutation.isPending ? "Updating..." : isOnLeave ? "Return On Duty" : "Mark Sick Leave"}
           </Button>
@@ -66,7 +80,7 @@ export function AvailabilityToggle({
 
         {!isOnLeave && (
           <div className="space-y-1.5">
-            <label htmlFor="leave-note" className="text-xs font-medium text-slate-700">
+            <label htmlFor="leave-note" className="text-xs font-medium text-zinc-600">
               Reason (optional)
             </label>
             <input
@@ -76,7 +90,7 @@ export function AvailabilityToggle({
               maxLength={300}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. Fever, cannot take the morning shift"
-              className="h-11 w-full max-w-xl rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              className="h-11 w-full max-w-xl rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
             />
           </div>
         )}
@@ -84,7 +98,7 @@ export function AvailabilityToggle({
         {mutation.isError && <InlineError message={mutation.error.message} />}
 
         {isOnLeave && lastResult && (
-          <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <div className="space-y-2 rounded-lg border border-white/20 bg-white/10 p-3 text-sm text-white">
             <p className="flex items-center gap-2 font-medium">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               {lastResult.affected_lessons_count === 0
@@ -92,14 +106,14 @@ export function AvailabilityToggle({
                 : `Admin was alerted to reassign ${lastResult.affected_lessons_count} upcoming lesson(s):`}
             </p>
             {lastResult.affected_lessons.length > 0 && (
-              <ul className="space-y-0.5 pl-6 tabular-nums">
+              <ul className="space-y-0.5 pl-6 text-zinc-200 tabular-nums">
                 {lastResult.affected_lessons.slice(0, 5).map((l) => (
                   <li key={l.lesson_id} className="list-disc">
                     {formatIstDateTime(l.start_time)} — {l.learner_name}
                   </li>
                 ))}
                 {lastResult.affected_lessons.length > 5 && (
-                  <li className="list-none text-amber-700">
+                  <li className="list-none text-zinc-400">
                     + {lastResult.affected_lessons_count - 5} more
                   </li>
                 )}
@@ -109,12 +123,12 @@ export function AvailabilityToggle({
         )}
 
         {!isOnLeave && mutation.isSuccess && (
-          <p className="flex items-center gap-2 text-sm font-medium text-emerald-700">
+          <p className="flex items-center gap-2 text-sm font-medium text-zinc-900">
             <CheckCircle2 className="h-4 w-4" />
             You are back on duty.
           </p>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

@@ -10,8 +10,12 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 30_000,
+            // Keep data fresh for 60s so tab/page switching feels instant.
+            staleTime: 60_000,
+            gcTime: 5 * 60_000,
+            retry: 1,
             refetchOnWindowFocus: false,
+            refetchOnReconnect: true,
           },
         },
       })

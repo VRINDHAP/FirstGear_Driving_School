@@ -1,40 +1,73 @@
-import { Card, CardContent } from "@/components/ui/card";
+import type { ReactNode } from "react";
+import { CardDotPattern } from "@/features/instructor/components/card-svgs";
 import { cn } from "@/lib/utils";
 
 /**
- * One big, readable number with a label. `tone="warning"` turns it amber to draw attention
- * (e.g. lessons still waiting for notes).
+ * High-contrast Black & White metric card with optional monochrome SVG corner motif.
+ * `tone="inverted"` renders a solid black card with white typography and subtle dot grid.
  */
 export function StatCard({
   label,
   value,
   helper,
+  illustration,
   tone = "default",
 }: {
   label: string;
   value: string | number;
   helper?: string;
-  tone?: "default" | "warning";
+  illustration?: ReactNode;
+  tone?: "default" | "inverted" | "warning";
 }) {
+  const isInverted = tone === "inverted" || tone === "warning";
+
   return (
-    <Card
+    <div
       className={cn(
-        "border-slate-200 bg-white shadow-sm",
-        tone === "warning" && "border-amber-200 bg-amber-50"
+        "fg-card relative overflow-hidden rounded-xl border p-5",
+        isInverted
+          ? "border-zinc-950 bg-zinc-950 text-white shadow-sm"
+          : "border-zinc-200 bg-white text-zinc-950 shadow-sm"
       )}
     >
-      <CardContent className="p-5">
-        <p className="text-xs font-medium text-slate-600">{label}</p>
-        <p
-          className={cn(
-            "mt-1 text-3xl font-bold tabular-nums",
-            tone === "warning" ? "text-amber-700" : "text-slate-900"
+      {isInverted && <CardDotPattern className="text-white/10" />}
+
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "text-xs font-medium uppercase tracking-wider",
+              isInverted ? "text-zinc-400" : "text-zinc-500"
+            )}
+          >
+            {label}
+          </p>
+          <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums leading-none">
+            {value}
+          </p>
+          {helper && (
+            <p
+              className={cn(
+                "mt-2 text-xs font-medium",
+                isInverted ? "text-zinc-300" : "text-zinc-500"
+              )}
+            >
+              {helper}
+            </p>
           )}
-        >
-          {value}
-        </p>
-        {helper && <p className="mt-1 text-xs text-slate-500">{helper}</p>}
-      </CardContent>
-    </Card>
+        </div>
+
+        {illustration && (
+          <div
+            className={cn(
+              "shrink-0 transition-transform duration-200",
+              isInverted ? "text-white/25" : "text-zinc-900/15"
+            )}
+          >
+            {illustration}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

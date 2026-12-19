@@ -147,7 +147,7 @@ function ProgressNotesContent() {
         <form onSubmit={handleSubmit} className="max-w-2xl space-y-5">
           {/* Step 1 — choose the lesson */}
           <section className="space-y-2" aria-label="Choose lesson">
-            <h2 className="text-sm font-semibold text-slate-700">1. Lesson</h2>
+            <h2 className="text-sm font-semibold text-zinc-700">1. Lesson</h2>
             <div className="grid gap-2">
               {lessons.map((lesson) => (
                 <button
@@ -158,13 +158,13 @@ function ProgressNotesContent() {
                   className={cn(
                     "flex min-h-14 items-center justify-between gap-3 rounded-lg border bg-white p-3 text-left transition-colors",
                     lesson.id === active.id
-                      ? "border-blue-600 ring-2 ring-blue-600"
-                      : "border-slate-200 hover:bg-slate-50"
+                      ? "border-zinc-950 ring-2 ring-zinc-950"
+                      : "border-zinc-200 hover:bg-zinc-50"
                   )}
                 >
                   <span>
-                    <span className="block text-base font-semibold text-slate-900">{lesson.learner_name}</span>
-                    <span className="block text-xs tabular-nums text-slate-500">
+                    <span className="block text-base font-semibold text-zinc-950">{lesson.learner_name}</span>
+                    <span className="block text-xs tabular-nums text-zinc-500">
                       {formatIstTime(lesson.start_time)} · {lesson.vehicle_code}
                     </span>
                   </span>
@@ -175,11 +175,11 @@ function ProgressNotesContent() {
           </section>
 
           {/* Step 2 — rate skills */}
-          <Card className="border-slate-200 bg-white shadow-sm">
+          <Card className="border-zinc-200 bg-white shadow-sm">
             <CardContent className="space-y-4 p-5">
               <div>
-                <h2 className="text-sm font-semibold text-slate-700">2. Rate skills practised</h2>
-                <p className="text-xs text-slate-500">
+                <h2 className="text-sm font-semibold text-zinc-700">2. Rate skills practised</h2>
+                <p className="text-xs text-zinc-500">
                   1 = needs practice · 5 = confident. Leave a skill untouched if it was not practised.
                 </p>
               </div>
@@ -189,8 +189,8 @@ function ProgressNotesContent() {
                 return (
                   <div key={key} className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-base font-medium text-slate-900">{label}</span>
-                      <span className="text-xs text-slate-500">
+                      <span className="text-base font-medium text-zinc-950">{label}</span>
+                      <span className="text-xs text-zinc-500">
                         {value ? SCORE_MEANING[value] : "Not practised"}
                       </span>
                     </div>
@@ -204,8 +204,8 @@ function ProgressNotesContent() {
                           className={cn(
                             "min-h-12 rounded-md border text-base font-semibold tabular-nums transition-colors",
                             value === n
-                              ? "border-blue-600 bg-blue-600 text-white"
-                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                              ? "border-zinc-950 bg-zinc-950 text-white"
+                              : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
                           )}
                         >
                           {n}
@@ -216,9 +216,9 @@ function ProgressNotesContent() {
                 );
               })}
 
-              <div className="flex items-center justify-between rounded-md bg-slate-50 px-4 py-3">
-                <span className="text-sm font-semibold text-slate-700">Overall (automatic)</span>
-                <span className="text-2xl font-bold tabular-nums text-slate-900">
+              <div className="flex items-center justify-between rounded-md bg-zinc-50 px-4 py-3">
+                <span className="text-sm font-semibold text-zinc-700">Overall (automatic)</span>
+                <span className="text-2xl font-bold tabular-nums text-zinc-950">
                   {overall ? `${overall}/5` : "—"}
                 </span>
               </div>
@@ -226,11 +226,11 @@ function ProgressNotesContent() {
           </Card>
 
           {/* Step 3 — remarks */}
-          <Card className="border-slate-200 bg-white shadow-sm">
+          <Card className="border-zinc-200 bg-white shadow-sm">
             <CardContent className="space-y-4 p-5">
-              <h2 className="text-sm font-semibold text-slate-700">3. Remarks (optional)</h2>
+              <h2 className="text-sm font-semibold text-zinc-700">3. Remarks (optional)</h2>
               <div className="space-y-1.5">
-                <label htmlFor="remarks" className="text-xs font-medium text-slate-700">
+                <label htmlFor="remarks" className="text-xs font-medium text-zinc-700">
                   What happened in this lesson?
                 </label>
                 <textarea
@@ -240,11 +240,11 @@ function ProgressNotesContent() {
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   placeholder="e.g. Clutch release is smoother. Still stalls on steep hill starts."
-                  className="w-full rounded-md border border-slate-300 bg-white p-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="w-full rounded-md border border-zinc-300 bg-white p-3 text-base text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="next-focus" className="text-xs font-medium text-slate-700">
+                <label htmlFor="next-focus" className="text-xs font-medium text-zinc-700">
                   Focus for the next lesson
                 </label>
                 <input
@@ -254,7 +254,7 @@ function ProgressNotesContent() {
                   value={nextFocus}
                   onChange={(e) => setNextFocus(e.target.value)}
                   placeholder="e.g. Reverse parking"
-                  className="h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="h-12 w-full rounded-md border border-zinc-300 bg-white px-3 text-base text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 />
               </div>
             </CardContent>
@@ -265,12 +265,12 @@ function ProgressNotesContent() {
           <Button
             type="submit"
             disabled={submit.isPending || ratedValues.length === 0}
-            className="min-h-12 w-full bg-blue-600 text-base text-white hover:bg-blue-700"
+            className="min-h-12 w-full bg-zinc-950 text-base text-white hover:bg-zinc-800"
           >
             {submit.isPending ? "Saving..." : "Complete Lesson & Save"}
           </Button>
           {ratedValues.length === 0 && (
-            <p className="text-center text-xs text-slate-500">Rate at least one skill to save.</p>
+            <p className="text-center text-xs text-zinc-500">Rate at least one skill to save.</p>
           )}
         </form>
       )}

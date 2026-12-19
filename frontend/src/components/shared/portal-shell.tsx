@@ -19,6 +19,25 @@ interface PortalShellProps {
   children: React.ReactNode;
 }
 
+/** Crisp minimal monochrome FirstGear steering mark. */
+function FirstGearMark() {
+  return (
+    <svg
+      width="28"
+      height="28"
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="28" height="28" rx="8" fill="#09090B" />
+      <circle cx="14" cy="14" r="7.5" stroke="#FFFFFF" strokeWidth="1.8" />
+      <circle cx="14" cy="14" r="2" fill="#FFFFFF" />
+      <path d="M6.8 12.6L12 13.6M21.2 12.6L16 13.6M14 16V21.2" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function PortalShell({
   portalTitle,
   portalBadge,
@@ -36,19 +55,23 @@ export function PortalShell({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 md:flex">
-      <aside className="flex w-full flex-col border-b border-slate-200 bg-white md:w-64 md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div>
-            <Link href="/" className="text-base font-bold tracking-tight text-slate-900">
-              FirstGear Pune
-            </Link>
-            <p className="text-xs text-slate-500">{portalTitle}</p>
-          </div>
-          <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+    <div className="min-h-screen bg-zinc-50 md:flex">
+      <aside className="flex w-full flex-col border-b border-zinc-200 bg-white md:sticky md:top-0 md:h-screen md:w-64 md:border-b-0 md:border-r">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <FirstGearMark />
+            <div>
+              <p className="text-sm font-bold tracking-tight text-zinc-950 leading-none">
+                FirstGear
+              </p>
+              <p className="mt-0.5 text-[11px] font-medium text-zinc-500">{portalTitle}</p>
+            </div>
+          </Link>
+          <span className="rounded-full border border-zinc-900 bg-zinc-950 px-2.5 py-0.5 text-[11px] font-semibold text-white">
             {portalBadge}
           </span>
         </div>
+
         <nav className="flex flex-1 gap-1 overflow-x-auto p-3 md:flex-col">
           {navItems.map((item) => {
             const isActive = pathname === item.href;
@@ -56,11 +79,12 @@ export function PortalShell({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 className={cn(
-                  "whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "fg-press whitespace-nowrap rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-150",
                   isActive
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-zinc-950 text-white shadow-sm"
+                    : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950"
                 )}
               >
                 {item.label}
@@ -68,18 +92,20 @@ export function PortalShell({
             );
           })}
         </nav>
-        <div className="hidden border-t border-slate-200 p-3 md:block">
+
+        <div className="hidden border-t border-zinc-200 p-3 md:block">
           <button
             type="button"
             onClick={handleSignOut}
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="fg-press flex w-full items-center gap-2 rounded-lg px-3.5 py-2.5 text-sm font-medium text-zinc-600 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-950"
           >
             <LogOut className="h-4 w-4" />
             Sign out
           </button>
         </div>
       </aside>
-      <main className="flex-1 p-4 md:p-8">{children}</main>
+
+      <main className="fg-enter flex-1 p-4 md:p-8">{children}</main>
     </div>
   );
 }

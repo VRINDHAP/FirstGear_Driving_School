@@ -98,18 +98,18 @@ export default function InstructorBreakdownsPage() {
       )}
 
       {!isLoading && !isError && (
-        <Card className="max-w-xl border-slate-200 bg-white shadow-sm">
+        <Card className="max-w-xl border-zinc-200 bg-white shadow-sm">
           <CardContent className="p-5">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="vehicle" className="text-sm font-medium text-slate-900">
+                <label htmlFor="vehicle" className="text-sm font-medium text-zinc-950">
                   Which vehicle?
                 </label>
                 <select
                   id="vehicle"
                   value={vehicleId}
                   onChange={(e) => setPickedVehicleId(e.target.value)}
-                  className="h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="h-12 w-full rounded-md border border-zinc-300 bg-white px-3 text-base text-zinc-950 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id} disabled={v.status === "BREAKDOWN"}>
@@ -119,11 +119,11 @@ export default function InstructorBreakdownsPage() {
                     </option>
                   ))}
                 </select>
-                <p className="text-xs text-slate-500">★ = vehicle you are teaching in today.</p>
+                <p className="text-xs text-zinc-500">★ = vehicle you are teaching in today.</p>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="location" className="text-sm font-medium text-slate-900">
+                <label htmlFor="location" className="text-sm font-medium text-zinc-950">
                   Where are you?
                 </label>
                 <input
@@ -135,12 +135,12 @@ export default function InstructorBreakdownsPage() {
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="e.g. Outside learner's gate, Kothrud"
-                  className="h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="h-12 w-full rounded-md border border-zinc-300 bg-white px-3 text-base text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="issue" className="text-sm font-medium text-slate-900">
+                <label htmlFor="issue" className="text-sm font-medium text-zinc-950">
                   What is wrong?
                 </label>
                 <textarea
@@ -152,7 +152,7 @@ export default function InstructorBreakdownsPage() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="e.g. Engine will not start, battery looks dead"
-                  className="w-full rounded-md border border-slate-300 bg-white p-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="w-full rounded-md border border-zinc-300 bg-white p-3 text-base text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 />
               </div>
 
