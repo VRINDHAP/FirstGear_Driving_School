@@ -9,7 +9,10 @@ const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 function hasTimeOverlap(startA, endA, startB, endB) {
   return new Date(startA).getTime() < new Date(endB).getTime() &&
-    new Date(endA).getTime() > new Date(startB).getTime();
+    new Date(startA).getTime() > new Date(startB).getTime()
+    ? true
+    : new Date(startA).getTime() < new Date(endB).getTime() &&
+      new Date(endA).getTime() > new Date(startB).getTime();
 }
 
 async function requireLearner(user, columns = "id") {
@@ -60,40 +63,49 @@ export async function getDashboardSummary(user) {
 }
 
 export async function getLearnerProfile(user) {
-  const { data: learner, error } = await supabase
-    .from("learners")
-    .select(
-      `
-      date_of_birth,
-      address,
-      pickup_address,
-      needs_pickup,
-      prefers_female_instructor,
-      has_existing_ll,
-      id_proof_url,
-      address_proof_url,
-      photo_url,
-      digital_signature_url,
-      enrollment_signed_at,
-      kyc_verified
-      `
-    )
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const [learnerRes, userRes] = await Promise.all([
+    supabase
+      .from("learners")
+      .select(
+        `
+        date_of_birth,
+        address,
+        pickup_address,
+        needs_pickup,
+        prefers_female_instructor,
+        has_existing_ll,
+        id_proof_url,
+        address_proof_url,
+        photo_url,
+        digital_signature_url,
+        enrollment_signed_at,
+        kyc_verified
+        `
+      )
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("users")
+      .select("gender")
+      .eq("id", user.id)
+      .maybeSingle(),
+  ]);
 
-  if (error) throw new AppError(500, error.message, "DB_ERROR");
-  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+  if (learnerRes.error) throw new AppError(500, learnerRes.error.message, "DB_ERROR");
+  if (userRes.error) throw new AppError(500, userRes.error.message, "DB_ERROR");
+  if (!learnerRes.data) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
 
   return {
     full_name: user.full_name,
     email: user.email,
     phone: user.phone,
-    ...learner,
+    ...learnerRes.data,
+    gender: userRes.data?.gender || null,
   };
 }
 
 export async function updateLearnerProfile(user, payload) {
-  const allowedFields = [
+  const learnerFields = [
     "date_of_birth",
     "address",
     "pickup_address",
@@ -102,23 +114,36 @@ export async function updateLearnerProfile(user, payload) {
     "has_existing_ll",
   ];
 
-  const updates = {};
-  for (const field of allowedFields) {
+  const learnerUpdates = {};
+  for (const field of learnerFields) {
     if (payload[field] !== undefined) {
-      updates[field] = payload[field];
+      learnerUpdates[field] = payload[field];
     }
   }
 
-  if (Object.keys(updates).length === 0) {
+  const hasGenderUpdate = payload.gender !== undefined;
+
+  if (Object.keys(learnerUpdates).length === 0 && !hasGenderUpdate) {
     throw new AppError(400, "No valid fields provided to update", "BAD_REQUEST");
   }
 
-  const { error } = await supabase
-    .from("learners")
-    .update(updates)
-    .eq("user_id", user.id);
+  if (Object.keys(learnerUpdates).length > 0) {
+    const { error } = await supabase
+      .from("learners")
+      .update(learnerUpdates)
+      .eq("user_id", user.id);
 
-  if (error) throw new AppError(500, error.message, "DB_ERROR");
+    if (error) throw new AppError(500, error.message, "DB_ERROR");
+  }
+
+  if (hasGenderUpdate) {
+    const { error } = await supabase
+      .from("users")
+      .update({ gender: payload.gender })
+      .eq("id", user.id);
+
+    if (error) throw new AppError(500, error.message, "DB_ERROR");
+  }
 
   return getLearnerProfile(user);
 }

@@ -1,6 +1,6 @@
 // Surya (Instructor Portal) — types mirroring the Express API responses
 // (backend/src/modules/instructor). Keep these in sync with instructor.service.js.
-import type { LessonStatus, VehicleStatus, VehicleType } from "@/types/shared";
+import type { LessonStatus, VehicleStatus, VehicleType, GenderType } from "@/types/shared";
 
 export type ShiftType = "MORNING" | "EVENING" | "FULL_DAY";
 
@@ -45,6 +45,7 @@ export interface InstructorDashboardSummary {
   is_on_leave: boolean;
   leave_note: string | null;
   shift: ShiftType | null;
+  gender: GenderType;
   /** Lesson to highlight as "Up next" on the dashboard. */
   next_lesson_id: string | null;
   today_lessons: InstructorLessonItem[];

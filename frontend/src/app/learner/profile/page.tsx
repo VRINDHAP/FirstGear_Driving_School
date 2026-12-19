@@ -30,6 +30,7 @@ export default function LearnerProfilePage() {
   const [needsPickup, setNeedsPickup] = useState(false);
   const [prefersFemale, setPrefersFemale] = useState(false);
   const [hasExistingLL, setHasExistingLL] = useState(false);
+  const [gender, setGender] = useState<"MALE" | "FEMALE" | "OTHER" | null>(profile?.gender ?? null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   // Document upload states
@@ -54,6 +55,7 @@ export default function LearnerProfilePage() {
       setNeedsPickup(profile.needs_pickup);
       setPrefersFemale(profile.prefers_female_instructor);
       setHasExistingLL(profile.has_existing_ll);
+      setGender(profile.gender ?? null);
       // Pre-populate existing doc URLs
       if (profile.id_proof_url) setDocUrls((prev) => ({ ...prev, id_proof_url: profile.id_proof_url! }));
       if (profile.address_proof_url) setDocUrls((prev) => ({ ...prev, address_proof_url: profile.address_proof_url! }));
@@ -71,6 +73,7 @@ export default function LearnerProfilePage() {
       needs_pickup: needsPickup,
       prefers_female_instructor: prefersFemale,
       has_existing_ll: hasExistingLL,
+      gender,
     });
     setSavedMsg("Profile updated successfully.");
   };
@@ -231,6 +234,10 @@ export default function LearnerProfilePage() {
             <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-slate-500">Email</dt>
               <dd className="mt-1 text-sm font-medium text-slate-900">{profile.email}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-slate-500">Gender</dt>
+              <dd className="mt-1 text-sm font-medium text-slate-900">{profile.gender || "Not specified"}</dd>
             </div>
           </dl>
         </CardContent>

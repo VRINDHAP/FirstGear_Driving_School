@@ -231,6 +231,7 @@ export async function getDashboardSummary(user) {
       is_on_leave: false,
       leave_note: null,
       shift: null,
+      gender: null,
       next_lesson_id: null,
       today_lessons: [],
     };
@@ -241,7 +242,7 @@ export async function getDashboardSummary(user) {
   const month = getIstMonthRange(now);
 
   // Run independent queries in parallel to cut dashboard latency.
-  const [todayLessons, completedRes, pendingNotes] = await Promise.all([
+  const [todayLessons, completedRes, pendingNotes, userRes] = await Promise.all([
     fetchLessons(
       instructor,
       today.start.toISOString(),
@@ -257,6 +258,11 @@ export async function getDashboardSummary(user) {
       .gte("start_time", month.start.toISOString())
       .lt("start_time", month.end.toISOString()),
     fetchPendingNotesLessons(instructor),
+    supabase
+      .from("users")
+      .select("gender")
+      .eq("id", instructor.user_id)
+      .single(),
   ]);
   if (completedRes.error) throw dbError(completedRes.error);
 
@@ -269,6 +275,8 @@ export async function getDashboardSummary(user) {
     todayLessons.find((l) => l.status === "SCHEDULED" && new Date(l.end_time) >= now) ||
     null;
 
+  const gender = (userRes.data && userRes.data.gender) ? userRes.data.gender : null;
+
   return {
     today_lessons_count: todayLessons.length,
     completed_this_month: (completedRows || []).length,
@@ -277,6 +285,7 @@ export async function getDashboardSummary(user) {
     is_on_leave: Boolean(instructor.is_on_leave),
     leave_note: instructor.leave_note || null,
     shift: instructor.shift || null,
+    gender,
     next_lesson_id: nextLesson?.id ?? null,
     today_lessons: todayLessons,
   };

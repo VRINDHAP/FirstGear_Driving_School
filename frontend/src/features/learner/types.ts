@@ -13,6 +13,7 @@ export interface LearnerProfile {
   full_name: string;
   email: string;
   phone: string;
+  gender: "MALE" | "FEMALE" | "OTHER" | null;
   date_of_birth: string | null;
   address: string | null;
   pickup_address: string | null;
@@ -34,6 +35,7 @@ export interface LearnerProfileUpdate {
   needs_pickup?: boolean;
   prefers_female_instructor?: boolean;
   has_existing_ll?: boolean;
+  gender?: "MALE" | "FEMALE" | "OTHER" | null;
 }
 
 export interface LearnerLesson {
