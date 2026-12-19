@@ -2,6 +2,7 @@
 import { sendSuccess } from "../../utils/response.js";
 import {
   getDashboardSummary,
+  getLearnerLessons,
   getLearnerProfile,
   updateLearnerProfile,
 } from "./learner.service.js";
@@ -27,6 +28,15 @@ export async function profile(req, res, next) {
 export async function updateProfile(req, res, next) {
   try {
     const data = await updateLearnerProfile(req.user, req.body);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function lessons(req, res, next) {
+  try {
+    const data = await getLearnerLessons(req.user);
     return sendSuccess(res, data);
   } catch (err) {
     return next(err);

@@ -98,3 +98,41 @@ export async function updateLearnerProfile(user, payload) {
 
   return getLearnerProfile(user);
 }
+
+export async function getLearnerLessons(user) {
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (learnerError) throw new AppError(500, learnerError.message, "DB_ERROR");
+  if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
+
+  const { data: lessons, error } = await supabase
+    .from("lessons")
+    .select(
+      `
+      id,
+      lesson_kind,
+      status,
+      start_time,
+      end_time,
+      duration_mins,
+      pickup_required,
+      pickup_address,
+      is_extra_lesson,
+      extra_fee_charged,
+      cancelled_at,
+      cancellation_reason,
+      vehicles ( id, code, model_name, registration_no, vehicle_kind ),
+      instructors ( id, users ( full_name, phone, gender ) )
+      `
+    )
+    .eq("learner_id", learner.id)
+    .order("start_time", { ascending: true });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  return lessons || [];
+}
