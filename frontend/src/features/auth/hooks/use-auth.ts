@@ -14,7 +14,7 @@ export function useLogin() {
       return res.data;
     },
     onSuccess: (data) => {
-      saveAuthSession(data.access_token, data.user.role);
+      saveAuthSession(data.access_token, data.user.role, data.refresh_token);
       queryClient.setQueryData(["auth", "me"], data.user);
     },
   });
@@ -29,7 +29,7 @@ export function useRegister() {
       return res.data;
     },
     onSuccess: (data) => {
-      saveAuthSession(data.access_token, data.user.role);
+      saveAuthSession(data.access_token, data.user.role, data.refresh_token);
       queryClient.setQueryData(["auth", "me"], data.user);
     },
   });

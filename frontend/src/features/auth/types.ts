@@ -1,7 +1,10 @@
-import type { GenderType, UserPublic, UserRole } from "@/types/shared";
+import type { GenderType, UserPublic } from "@/types/shared";
+
+export type PublicSignupRole = "LEARNER" | "PARENT";
 
 export interface LoginRequest {
-  email: string;
+  /** Accepts either email address or phone number. */
+  identifier: string;
   password: string;
 }
 
@@ -10,8 +13,10 @@ export interface RegisterRequest {
   email: string;
   phone: string;
   password: string;
-  role: UserRole;
+  confirm_password: string;
+  role: PublicSignupRole;
   gender: GenderType;
+  child_phone?: string | null;
 }
 
 export interface TokenResponse {
