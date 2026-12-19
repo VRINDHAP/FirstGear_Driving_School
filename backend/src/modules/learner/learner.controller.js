@@ -8,7 +8,10 @@ import {
   getLearnerPayments,
   getLearnerProfile,
   getLearnerProgress,
+  getQuizAttempts,
+  getQuizQuestions,
   submitLicenceReview,
+  submitQuizAttempt,
   updateLearnerProfile,
 } from "./learner.service.js";
 
@@ -87,6 +90,33 @@ export async function licence(req, res, next) {
 export async function postLicenceReview(req, res, next) {
   try {
     const data = await submitLicenceReview(req.user, req.body);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function quizQuestions(req, res, next) {
+  try {
+    const data = await getQuizQuestions(req.query.category);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function submitQuiz(req, res, next) {
+  try {
+    const data = await submitQuizAttempt(req.user, req.body);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function quizAttempts(req, res, next) {
+  try {
+    const data = await getQuizAttempts(req.user);
     return sendSuccess(res, data);
   } catch (err) {
     return next(err);

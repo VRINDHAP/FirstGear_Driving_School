@@ -11,6 +11,9 @@ import {
   postLicenceReview,
   profile,
   progress,
+  quizAttempts,
+  quizQuestions,
+  submitQuiz,
   updateProfile,
 } from "./learner.controller.js";
 
@@ -26,3 +29,6 @@ learnerRoutes.get("/payments", payments);
 learnerRoutes.get("/invoices/:id", invoiceDetail);
 learnerRoutes.get("/licence", licence);
 learnerRoutes.post("/licence/review", postLicenceReview);
+learnerRoutes.get("/quiz/questions", quizQuestions);
+learnerRoutes.post("/quiz/submit", submitQuiz);
+learnerRoutes.get("/quiz/attempts", quizAttempts);
