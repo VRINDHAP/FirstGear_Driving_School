@@ -6,7 +6,10 @@ import {
   convertEnquiryToLearner,
   createEnquiry,
   getAllEnquiries,
+  getAllLearners,
   getDashboardSummary,
+  getLearnerById,
+  updateLearner,
 } from "./staff.service.js";
 
 // Allowed enum values from database/schema.sql.
@@ -114,6 +117,124 @@ export async function convertEnquiry(req, res, next) {
 
     const result = await convertEnquiryToLearner(enquiryId);
     return sendSuccess(res, result, "Enquiry converted to learner successfully", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ============================================================================
+// LEARNERS HANDLERS
+// ============================================================================
+const ALLOWED_LEARNER_STATUS_FILTERS = [
+  "",
+  "ALL",
+  "ACTIVE",
+  "COMPLETED",
+  "PAUSED",
+  "CANCELLED",
+  "NOT_ENROLLED",
+  "KYC_VERIFIED",
+  "VERIFIED",
+  "KYC_PENDING",
+  "PENDING",
+];
+
+// GET /api/v1/staff/learners
+// Supports optional ?search=... (name/phone) and ?status=... query params.
+export async function listLearners(req, res, next) {
+  try {
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+    const rawStatus =
+      typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
+
+    if (!ALLOWED_LEARNER_STATUS_FILTERS.includes(rawStatus)) {
+      throw new AppError(
+        400,
+        "Invalid status filter. Use ALL, ACTIVE, COMPLETED, PAUSED, CANCELLED, NOT_ENROLLED, KYC_VERIFIED, or KYC_PENDING.",
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const learners = await getAllLearners({ search, status: rawStatus });
+    return sendSuccess(res, learners, "Learners fetched successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// GET /api/v1/staff/learners/:id
+// Returns a single learner profile with linked details.
+export async function getLearner(req, res, next) {
+  try {
+    const learnerId = req.params.id;
+    if (!learnerId) {
+      throw new AppError(400, "Learner ID is required.", "VALIDATION_ERROR");
+    }
+
+    const learner = await getLearnerById(learnerId);
+    return sendSuccess(res, learner, "Learner fetched successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// PATCH /api/v1/staff/learners/:id
+// Updates editable learner columns from database/schema.sql.
+export async function editLearner(req, res, next) {
+  try {
+    const learnerId = req.params.id;
+    if (!learnerId) {
+      throw new AppError(400, "Learner ID is required.", "VALIDATION_ERROR");
+    }
+
+    const body = req.body || {};
+    const payload = {};
+
+    if (Object.prototype.hasOwnProperty.call(body, "date_of_birth")) {
+      if (body.date_of_birth !== null && body.date_of_birth !== "") {
+        const dob = String(body.date_of_birth).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+          throw new AppError(
+            400,
+            "Date of birth must be in YYYY-MM-DD format.",
+            "VALIDATION_ERROR"
+          );
+        }
+        payload.date_of_birth = dob;
+      } else {
+        payload.date_of_birth = null;
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "address")) {
+      payload.address = body.address;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "pickup_address")) {
+      payload.pickup_address = body.pickup_address;
+    }
+
+    const booleanFields = [
+      "needs_pickup",
+      "prefers_female_instructor",
+      "has_existing_ll",
+      "kyc_verified",
+    ];
+    for (const field of booleanFields) {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        if (typeof body[field] !== "boolean") {
+          throw new AppError(
+            400,
+            `${field} must be a boolean.`,
+            "VALIDATION_ERROR"
+          );
+        }
+        payload[field] = body[field];
+      }
+    }
+
+    const updated = await updateLearner(learnerId, payload);
+    return sendSuccess(res, updated, "Learner updated successfully");
   } catch (err) {
     return next(err);
   }

@@ -7,7 +7,10 @@ import {
   addEnquiry,
   convertEnquiry,
   dashboard,
+  editLearner,
+  getLearner,
   listEnquiries,
+  listLearners,
 } from "./staff.controller.js";
 
 export const staffRoutes = Router();
@@ -22,3 +25,8 @@ staffRoutes.get("/dashboard", dashboard);
 staffRoutes.get("/enquiries", listEnquiries);
 staffRoutes.post("/enquiries", addEnquiry);
 staffRoutes.post("/enquiries/:id/convert", convertEnquiry);
+
+// Learners feature
+staffRoutes.get("/learners", listLearners);
+staffRoutes.get("/learners/:id", getLearner);
+staffRoutes.patch("/learners/:id", editLearner);

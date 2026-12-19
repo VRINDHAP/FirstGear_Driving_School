@@ -3,6 +3,8 @@ import { Router } from "express";
 import { authenticate } from "../../middleware/auth.js";
 import { requireRoles } from "../../middleware/permissions.js";
 import {
+  bookLesson,
+  cancelLesson,
   dashboard,
   invoiceDetail,
   lessons,
@@ -13,8 +15,12 @@ import {
   progress,
   quizAttempts,
   quizQuestions,
+  rescheduleLesson,
+  saveSignature,
+  slots,
   submitQuiz,
   updateProfile,
+  uploadDocuments,
 } from "./learner.controller.js";
 
 export const learnerRoutes = Router();
@@ -23,6 +29,12 @@ learnerRoutes.use(authenticate, requireRoles("LEARNER"));
 learnerRoutes.get("/dashboard", dashboard);
 learnerRoutes.get("/profile", profile);
 learnerRoutes.patch("/profile", updateProfile);
+learnerRoutes.post("/profile/documents", uploadDocuments);
+learnerRoutes.post("/profile/signature", saveSignature);
+learnerRoutes.get("/slots", slots);
+learnerRoutes.post("/lessons/book", bookLesson);
+learnerRoutes.patch("/lessons/:id/reschedule", rescheduleLesson);
+learnerRoutes.post("/lessons/:id/cancel", cancelLesson);
 learnerRoutes.get("/lessons", lessons);
 learnerRoutes.get("/progress", progress);
 learnerRoutes.get("/payments", payments);

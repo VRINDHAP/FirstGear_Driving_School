@@ -1,6 +1,9 @@
 // Sooraj (Learner Portal) — Express controllers.
 import { sendSuccess } from "../../utils/response.js";
 import {
+  bookLearnerLesson,
+  cancelLearnerLesson,
+  getAvailableSlots,
   getDashboardSummary,
   getLearnerInvoiceById,
   getLearnerLessons,
@@ -10,6 +13,9 @@ import {
   getLearnerProgress,
   getQuizAttempts,
   getQuizQuestions,
+  rescheduleLearnerLesson,
+  saveLearnerDocuments,
+  saveLearnerSignature,
   submitLicenceReview,
   submitQuizAttempt,
   updateLearnerProfile,
@@ -117,6 +123,60 @@ export async function submitQuiz(req, res, next) {
 export async function quizAttempts(req, res, next) {
   try {
     const data = await getQuizAttempts(req.user);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function uploadDocuments(req, res, next) {
+  try {
+    const data = await saveLearnerDocuments(req.user, req.body);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function saveSignature(req, res, next) {
+  try {
+    const data = await saveLearnerSignature(req.user, req.body);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function slots(req, res, next) {
+  try {
+    const data = await getAvailableSlots(req.query);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function bookLesson(req, res, next) {
+  try {
+    const data = await bookLearnerLesson(req.user, req.body);
+    return sendSuccess(res, data, 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function rescheduleLesson(req, res, next) {
+  try {
+    const data = await rescheduleLearnerLesson(req.user, req.params.id, req.body);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function cancelLesson(req, res, next) {
+  try {
+    const data = await cancelLearnerLesson(req.user, req.params.id, req.body);
     return sendSuccess(res, data);
   } catch (err) {
     return next(err);
