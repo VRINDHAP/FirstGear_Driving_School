@@ -8,6 +8,8 @@ import { learnerRoutes } from "./modules/learner/learner.routes.js";
 import { instructorRoutes } from "./modules/instructor/instructor.routes.js";
 import { staffRoutes } from "./modules/staff/staff.routes.js";
 import { parentRoutes } from "./modules/parent/parent.routes.js";
+import { invoicePdfRoutes } from "./modules/invoices/invoices.routes.js";
+import { schedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
 
 export function createApp() {
   const app = express();
@@ -58,6 +60,8 @@ export function createApp() {
   app.use(`${env.apiV1Prefix}/instructor`, instructorRoutes); // Surya
   app.use(`${env.apiV1Prefix}/staff`, staffRoutes); // Vrindha
   app.use(`${env.apiV1Prefix}/parent`, parentRoutes); // Vrindha
+  app.use(`${env.apiV1Prefix}/invoices`, invoicePdfRoutes); // GST Tax Invoice PDF
+  app.use(`${env.apiV1Prefix}/scheduling`, schedulingRoutes); // Smart slot scheduler
 
   app.use((_req, res) => {
     res.status(404).json({

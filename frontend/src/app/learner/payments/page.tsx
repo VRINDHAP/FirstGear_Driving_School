@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
+import { Download } from "lucide-react";
 import { useLearnerPayments } from "@/features/learner/hooks/use-learner-payments";
+import { downloadInvoicePdf } from "@/lib/download-pdf";
 
 function formatINR(amount: number) {
   return new Intl.NumberFormat("en-IN", {
@@ -18,6 +21,20 @@ function statusBadgeClass(status: string) {
 
 export default function LearnerPaymentsPage() {
   const { data: invoices, isLoading, isError, refetch } = useLearnerPayments();
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const handleDownloadPdf = async (id: string, invoiceNumber: string) => {
+    setPdfError(null);
+    setDownloadingId(id);
+    try {
+      await downloadInvoicePdf(id, invoiceNumber);
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Could not download PDF.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -63,6 +80,12 @@ export default function LearnerPaymentsPage() {
         </button>
       </div>
 
+      {pdfError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 print:hidden">
+          {pdfError}
+        </div>
+      )}
+
       {!invoices || invoices.length === 0 ? (
         <div className="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm">
           <p className="text-sm text-slate-500">No invoices found yet.</p>
@@ -85,13 +108,24 @@ export default function LearnerPaymentsPage() {
                     </p>
                   )}
                 </div>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(
-                    inv.status
-                  )}`}
-                >
-                  {inv.status}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(
+                      inv.status
+                    )}`}
+                  >
+                    {inv.status}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={downloadingId === inv.id}
+                    onClick={() => void handleDownloadPdf(inv.id, inv.invoice_number)}
+                    className="fg-press inline-flex items-center gap-1.5 rounded-lg border border-zinc-950 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 print:hidden"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {downloadingId === inv.id ? "Generating..." : "Download GST PDF"}
+                  </button>
+                </div>
               </div>
 
               <dl className="grid grid-cols-2 gap-3 border-y border-slate-100 py-3 text-sm sm:grid-cols-3">
