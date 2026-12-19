@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import {
   useLearnerProfile,
   useUpdateLearnerProfile,
@@ -27,7 +27,7 @@ export default function LearnerProfilePage() {
     }
   }, [profile]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSavedMsg(null);
     await updateProfile.mutateAsync({
