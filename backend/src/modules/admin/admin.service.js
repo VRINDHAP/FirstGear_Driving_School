@@ -1464,7 +1464,7 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
   const { data: invoice, error: invErr } = await supabase
     .from("invoices")
     .select(
-      "id, invoice_number, total_amount, amount_paid, balance_due, status, learner:learners(user_id)"
+      "id, invoice_number, total_amount, amount_paid, balance_due, status, learner:learners(user_id, parent_user_id)"
     )
     .eq("id", invoiceId)
     .maybeSingle();
@@ -1477,7 +1477,7 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
 
   const amount = Number(payload.amount);
   const currentBalance = Number(invoice.balance_due);
-  if (amount > currentBalance) {
+  if (amount > currentBalance + 0.01) {
     throw new AppError(
       400,
       `Payment exceeds remaining balance due (₹${currentBalance.toFixed(2)})`,
@@ -1489,7 +1489,7 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
     .from("payments")
     .insert({
       invoice_id: invoiceId,
-      amount,
+      amount: Number(amount.toFixed(2)),
       method: payload.method,
       reference_no: payload.reference_no?.trim() || null,
       received_by_user_id: receivedByUserId,
@@ -1500,7 +1500,8 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
   if (payErr) throw new AppError(500, payErr.message, "DB_ERROR");
 
   const nextPaid = Number((Number(invoice.amount_paid) + amount).toFixed(2));
-  const nextBalance = Number(Math.max(0, Number(invoice.total_amount) - nextPaid).toFixed(2));
+  const rawBalance = Number(invoice.total_amount) - nextPaid;
+  const nextBalance = rawBalance <= 0.01 ? 0 : Number(rawBalance.toFixed(2));
   const nextStatus = nextBalance === 0 ? "PAID" : "PARTIAL";
 
   const { data: updatedInvoice, error: updErr } = await supabase
@@ -1515,22 +1516,36 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
     .select()
     .single();
 
-  if (updErr) throw new AppError(500, updErr.message, "DB_ERROR");
-
-  if (invoice.learner?.user_id) {
-    await supabase.from("notifications").insert({
-      user_id: invoice.learner.user_id,
-      title: `Payment Received (${invoice.invoice_number})`,
-      message: `Received ₹${amount.toFixed(2)} via ${payload.method}. Remaining balance: ₹${nextBalance.toFixed(2)}.`,
-      category: "PAYMENT",
-    });
+  if (updErr) {
+    // Roll back the payment row so revenue and invoice totals can never diverge.
+    await supabase.from("payments").delete().eq("id", payment.id);
+    throw new AppError(500, updErr.message, "DB_ERROR");
   }
 
-  wsManager.broadcastEvent("payment.recorded", {
-    invoice_id: invoiceId,
-    amount,
-    status: nextStatus,
-  });
+  const audience = [invoice.learner?.user_id, invoice.learner?.parent_user_id].filter(Boolean);
+  if (audience.length > 0) {
+    await supabase.from("notifications").insert(
+      audience.map((user_id) => ({
+        user_id,
+        title: `Payment Received (${invoice.invoice_number})`,
+        message: `Received ₹${amount.toFixed(2)} via ${payload.method}. Remaining balance: ₹${nextBalance.toFixed(2)}.`,
+        category: "PAYMENT",
+      }))
+    );
+  }
+
+  wsManager.broadcastEvent(
+    "payment.recorded",
+    {
+      invoice_id: invoiceId,
+      invoice_number: invoice.invoice_number,
+      amount,
+      amount_paid: nextPaid,
+      balance_due: nextBalance,
+      status: nextStatus,
+    },
+    { targetRoles: ["ADMIN", "STAFF"], targetUserIds: audience }
+  );
 
   return { payment, invoice: updatedInvoice };
 }
@@ -1725,6 +1740,20 @@ export async function updatePayrollStatus(payrollId, { status = "PAID", deductio
       category: "PAYMENT",
     });
   }
+
+  wsManager.broadcastEvent(
+    "payroll.paid",
+    {
+      payroll_id: payrollId,
+      period_month: existing.period_month,
+      net_pay: nextNetPay,
+      status,
+    },
+    {
+      targetRoles: ["ADMIN"],
+      targetUserIds: existing.instructor?.user_id ? [existing.instructor.user_id] : [],
+    }
+  );
 
   return updated;
 }

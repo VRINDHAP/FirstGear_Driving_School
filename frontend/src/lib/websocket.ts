@@ -11,7 +11,27 @@ const EVENT_QUERY_MAP: Record<string, string[][]> = {
   "vehicle.breakdown": [["vehicles"], ["timetable"], ["admin", "dashboard"]],
   "vehicle.reassigned": [["timetable"], ["lessons"], ["vehicles"]],
   "licence.updated": [["licences"], ["admin", "dashboard"]],
-  "payment.recorded": [["invoices"], ["payments"], ["admin", "dashboard"]],
+  "payment.recorded": [
+    ["invoices"],
+    ["payments"],
+    ["admin", "dashboard"],
+    ["admin", "invoices"],
+    ["admin", "dues"],
+    ["admin", "reports"],
+    ["admin", "learners"],
+    ["staff", "dashboard"],
+    ["staff", "payments"],
+    ["learner", "dashboard"],
+    ["learner", "payments"],
+    ["parent", "dashboard"],
+    ["parent", "payments"],
+  ],
+  "payroll.paid": [
+    ["admin", "payroll"],
+    ["admin", "dashboard"],
+    ["admin", "reports"],
+    ["instructor", "payroll"],
+  ],
 };
 
 export function connectRealtimeSocket(queryClient: QueryClient): (() => void) {

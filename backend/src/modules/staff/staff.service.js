@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { supabase } from "../../config/supabase.js";
 import { calculateGstInvoice, computeLicenceDates } from "../../utils/businessRules.js";
 import { AppError } from "../../utils/response.js";
+import { wsManager } from "../../utils/websocket.js";
 
 // Existing dashboard summary function (counts for the Staff Dashboard page).
 export async function getDashboardSummary() {
@@ -1288,14 +1289,47 @@ export async function recordPayment({ invoice_id, amount, method, reference_no }
       id, invoice_number, learner_id, enrollment_id,
       school_fee, cgst_amount, sgst_amount, govt_rto_fee,
       total_amount, amount_paid, balance_due, status, due_date, created_at, updated_at,
-      learner:learners(id, user:users!learners_user_id_fkey(id, full_name, phone, email)),
+      learner:learners(id, parent_user_id, user:users!learners_user_id_fkey(id, full_name, phone, email)),
       enrollment:enrollments(id, status, course:courses(name, code)),
       payments(id, invoice_id, amount, method, reference_no, received_by_user_id, paid_at)
       `
     )
     .single();
 
-  if (invoiceUpdate.error) throw new AppError(500, invoiceUpdate.error.message, "DB_ERROR");
+  if (invoiceUpdate.error) {
+    // Roll back the payment insert so revenue and invoice balance stay in sync.
+    await supabase.from("payments").delete().eq("id", paymentInsert.data.id);
+    throw new AppError(500, invoiceUpdate.error.message, "DB_ERROR");
+  }
+
+  const audience = [
+    invoiceUpdate.data.learner?.user?.id,
+    invoiceUpdate.data.learner?.parent_user_id,
+  ].filter(Boolean);
+
+  if (audience.length > 0) {
+    await supabase.from("notifications").insert(
+      audience.map((user_id) => ({
+        user_id,
+        title: `Payment Received (${invoiceUpdate.data.invoice_number})`,
+        message: `Received ₹${numericAmount.toFixed(2)} via ${method}. Remaining balance: ₹${newBalanceDue.toFixed(2)}.`,
+        category: "PAYMENT",
+      }))
+    );
+  }
+
+  wsManager.broadcastEvent(
+    "payment.recorded",
+    {
+      invoice_id: invoice.id,
+      invoice_number: invoiceUpdate.data.invoice_number,
+      amount: numericAmount,
+      amount_paid: newAmountPaid,
+      balance_due: newBalanceDue,
+      status: newStatus,
+    },
+    { targetRoles: ["ADMIN", "STAFF"], targetUserIds: audience }
+  );
 
   return {
     payment: paymentInsert.data,
