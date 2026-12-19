@@ -1,9 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { env } from "./env.js";
 
-if (!env.supabaseUrl || !env.supabaseServiceRoleKey) {
+const hasValidUrl =
+  env.supabaseUrl.startsWith("https://") &&
+  !env.supabaseUrl.includes("<project-ref>");
+
+if (!hasValidUrl || !env.supabaseServiceRoleKey || env.supabaseServiceRoleKey === "your-service-role-key") {
   console.warn(
-    "[Supabase] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing. Set them in backend/.env."
+    "[Supabase] Using placeholder config. Set real SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in backend/.env for live database queries."
   );
 }
 
@@ -12,8 +16,10 @@ if (!env.supabaseUrl || !env.supabaseServiceRoleKey) {
  * Never expose SUPABASE_SERVICE_ROLE_KEY to the Next.js frontend.
  */
 export const supabase = createClient(
-  env.supabaseUrl || "https://placeholder.supabase.co",
-  env.supabaseServiceRoleKey || "placeholder-key",
+  hasValidUrl ? env.supabaseUrl : "https://placeholder.supabase.co",
+  env.supabaseServiceRoleKey && env.supabaseServiceRoleKey !== "your-service-role-key"
+    ? env.supabaseServiceRoleKey
+    : "placeholder-service-role-key",
   {
     auth: {
       persistSession: false,

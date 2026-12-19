@@ -27,5 +27,5 @@ instructorRoutes.post("/lessons/:lessonId/progress", logProgress);
 instructorRoutes.get("/learners", learners);
 instructorRoutes.get("/learners/:learnerId/history", learnerHistory);
 instructorRoutes.get("/vehicles", vehicles);
-instructorRoutes.post("/vehicles/:vehicleId/breakdown", reportVehicleBreakdown);
+instructorRoutes.post("/vehicles/:vehicleId/breakdown", reportBreakdown);
 instructorRoutes.get("/payroll", payroll);
