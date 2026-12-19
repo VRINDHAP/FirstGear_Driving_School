@@ -3,6 +3,15 @@ import { env } from "../config/env.js";
 import { supabase } from "../config/supabase.js";
 import { sendError } from "../utils/response.js";
 
+// Short-lived in-memory cache so authenticated requests don't pay an extra
+// Supabase round-trip (~150-300ms) on every single API call.
+const USER_CACHE_TTL_MS = 60_000;
+const userCache = new Map(); // userId -> { user, expiresAt }
+
+export function invalidateUserCache(userId) {
+  userCache.delete(userId);
+}
+
 export function createAccessToken(userId, role) {
   return jwt.sign({ sub: userId, role, type: "access" }, env.jwtSecretKey, {
     expiresIn: env.accessTokenExpiresIn,
@@ -35,6 +44,12 @@ export async function authenticate(req, res, next) {
     return sendError(res, 401, "Invalid or expired access token", "INVALID_TOKEN");
   }
 
+  const cached = userCache.get(payload.sub);
+  if (cached && cached.expiresAt > Date.now()) {
+    req.user = cached.user;
+    return next();
+  }
+
   const { data: user, error } = await supabase
     .from("users")
     .select("id, email, phone, full_name, role, gender, is_active")
@@ -42,9 +57,11 @@ export async function authenticate(req, res, next) {
     .maybeSingle();
 
   if (error || !user || !user.is_active) {
+    userCache.delete(payload.sub);
     return sendError(res, 401, "User not found or inactive", "UNAUTHORIZED");
   }
 
+  userCache.set(payload.sub, { user, expiresAt: Date.now() + USER_CACHE_TTL_MS });
   req.user = user;
   return next();
 }
