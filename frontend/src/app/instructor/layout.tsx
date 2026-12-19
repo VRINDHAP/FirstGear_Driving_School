@@ -11,7 +11,7 @@ const INSTRUCTOR_NAV: PortalNavItem[] = [
 
 export default function InstructorLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell portalTitle="Instructor Portal" portalBadge="Surya" navItems={INSTRUCTOR_NAV}>
+    <PortalShell portalTitle="Instructor Portal" portalBadge="Tutor" navItems={INSTRUCTOR_NAV}>
       {children}
     </PortalShell>
   );

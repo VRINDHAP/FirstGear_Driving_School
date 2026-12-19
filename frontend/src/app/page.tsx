@@ -10,7 +10,7 @@ import {
 const PORTALS = [
   {
     title: "Owner / Admin",
-    owner: "Nandana",
+    badge: "Admin",
     href: "/admin/dashboard",
     description:
       "Analytics, timetable, fleet & breakdowns, fine tracing, RTO pipeline, GST billing, and payroll.",
@@ -18,7 +18,7 @@ const PORTALS = [
   },
   {
     title: "Learner",
-    owner: "Sooraj",
+    badge: "Student",
     href: "/learner/dashboard",
     description:
       "Book and reschedule lessons, upload KYC, road-sign quiz, licence tracker, and GST bills.",
@@ -26,15 +26,15 @@ const PORTALS = [
   },
   {
     title: "Instructor",
-    owner: "Surya",
+    badge: "Tutor",
     href: "/instructor/dashboard",
     description:
       "Today's lessons, skill notes, learner history, breakdown alerts, and monthly earnings.",
     icon: <SteeringWheelSvg className="h-10 w-10" />,
   },
   {
-    title: "Staff / Tutor Desk",
-    owner: "Vrindha",
+    title: "Staff Desk",
+    badge: "Office",
     href: "/staff/dashboard",
     description:
       "Enquiries, trial-to-admission KYC onboarding, RTO paperwork, and walk-in fee collection.",
@@ -42,7 +42,7 @@ const PORTALS = [
   },
   {
     title: "Parent",
-    owner: "Vrindha",
+    badge: "Guardian",
     href: "/parent/dashboard",
     description:
       "Child's schedule, attendance, skill ratings, licence countdowns, and GST receipts.",
@@ -90,7 +90,7 @@ export default function HomePage() {
                   {portal.icon}
                 </div>
                 <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700">
-                  {portal.owner}
+                  {portal.badge}
                 </span>
               </div>
               <h2 className="text-lg font-bold tracking-tight text-zinc-950">{portal.title}</h2>

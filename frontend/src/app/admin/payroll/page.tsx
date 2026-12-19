@@ -3,7 +3,7 @@ export default function AdminPayrollPage() {
     <div className="space-y-2">
       <h1 className="text-2xl font-bold">Instructor Payroll</h1>
       <p className="text-sm text-muted-foreground">
-        Nandana — Auto-calculate monthly instructor payouts from completed teaching hours × hourly rate.
+        Auto-calculate monthly instructor payouts from completed teaching hours × hourly rate.
       </p>
     </div>
   );

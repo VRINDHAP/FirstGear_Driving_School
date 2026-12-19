@@ -3,7 +3,7 @@ export default function ParentProgressPage() {
     <div className="space-y-2">
       <h1 className="text-2xl font-bold">Skill Progress & Road-Sign Quiz Readiness</h1>
       <p className="text-sm text-muted-foreground">
-        Vrindha — Inspect lesson-by-lesson instructor ratings (Steering, Clutch, Reverse Parking, Hill Start) and mock test readiness.
+        Inspect lesson-by-lesson instructor ratings (Steering, Clutch, Reverse Parking, Hill Start) and mock test readiness.
       </p>
     </div>
   );

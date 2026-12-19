@@ -3,7 +3,7 @@ export default function LearnerProgressPage() {
     <div className="space-y-2">
       <h1 className="text-2xl font-bold">Driving Skills & Instructor Feedback</h1>
       <p className="text-sm text-muted-foreground">
-        Sooraj — Track Steering, Clutch Control, Gear Shifting, Reverse Parking, Hill Start, and Traffic Rules scores across lessons.
+        Track Steering, Clutch Control, Gear Shifting, Reverse Parking, Hill Start, and Traffic Rules scores across lessons.
       </p>
     </div>
   );

@@ -6,7 +6,7 @@ export default function LearnerDashboardPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">My Driving Journey</h1>
         <p className="text-sm text-muted-foreground">
-          Sooraj — Automatic lesson quota countdown, next lesson reminder, licence countdown, and balance due.
+          Automatic lesson quota countdown, next lesson reminder, licence countdown, and balance due.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">

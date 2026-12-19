@@ -8,7 +8,7 @@ export default function StaffDashboardPage() {
           Office Staff & Tutor Desk Dashboard
         </h1>
         <p className="text-sm text-slate-500">
-          Vrindha — Pending enquiries, KYC verifications, RTO licence alerts, and walk-in fee collection.
+          Pending enquiries, KYC verifications, RTO licence alerts, and walk-in fee collection.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
