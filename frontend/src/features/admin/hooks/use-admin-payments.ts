@@ -27,7 +27,11 @@ export function useCreateAdminInvoice() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      void queryClient.invalidateQueries({ queryKey: ["payments"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "learners"] });
+      void queryClient.invalidateQueries({ queryKey: ["staff", "dashboard"] });
     },
   });
 }
@@ -49,6 +53,11 @@ export function useRecordAdminPayment() {
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
       void queryClient.invalidateQueries({ queryKey: ["payments"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "learners"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "dues"] });
+      void queryClient.invalidateQueries({ queryKey: ["staff", "dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["staff", "payments"] });
     },
   });
 }

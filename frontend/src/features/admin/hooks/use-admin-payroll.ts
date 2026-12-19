@@ -44,6 +44,9 @@ export function useUpdatePayrollStatus() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["payroll"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["instructor", "payroll"] });
     },
   });
 }

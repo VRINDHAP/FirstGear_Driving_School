@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LessonTimePicker } from "@/components/shared/lesson-time-picker";
 import {
   useCreateAdminLesson,
   useReassignAdminLesson,
@@ -198,28 +199,14 @@ export function LessonFormModal({
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs font-medium text-slate-600">
-              Start Time
-              <input
-                required
-                type="datetime-local"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="h-10 w-full rounded-md border border-slate-200 px-3 text-sm font-normal text-slate-900"
-              />
-            </label>
-            <label className="space-y-1 text-xs font-medium text-slate-600">
-              End Time
-              <input
-                required
-                type="datetime-local"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="h-10 w-full rounded-md border border-slate-200 px-3 text-sm font-normal text-slate-900"
-              />
-            </label>
-          </div>
+          <LessonTimePicker
+            startTime={startTime}
+            endTime={endTime}
+            onChange={(nextStart, nextEnd) => {
+              setStartTime(nextStart);
+              setEndTime(nextEnd);
+            }}
+          />
 
           {!lesson ? (
             <label className="block space-y-1 text-xs font-medium text-slate-600">
@@ -272,7 +259,7 @@ export function LessonFormModal({
             <Button
               type="submit"
               disabled={isPending}
-              className="bg-blue-600 text-white hover:bg-blue-700"
+              className="fg-press bg-zinc-950 text-white hover:bg-zinc-800"
             >
               {isPending ? "Saving..." : lesson ? "Save Changes" : "Schedule Lesson"}
             </Button>

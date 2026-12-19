@@ -5,6 +5,7 @@ import { AlertCircle, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { LessonTimePicker } from "@/components/shared/lesson-time-picker";
 import {
   createLesson,
   fetchTimetable,
@@ -262,31 +263,25 @@ export default function StaffTimetablePage() {
                 </select>
               </div>
 
-              <div className="space-y-1">
-                <label htmlFor="tt-start" className="block text-sm font-medium text-slate-700">
-                  Start Date &amp; Time *
-                </label>
-                <input
-                  id="tt-start"
-                  type="datetime-local"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="tt-duration" className="block text-sm font-medium text-slate-700">
-                  Duration (mins)
-                </label>
-                <input
-                  id="tt-duration"
-                  type="number"
-                  min={15}
-                  max={180}
-                  value={durationMins}
-                  onChange={(e) => setDurationMins(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+              <div className="sm:col-span-2">
+                <LessonTimePicker
+                  startTime={startTime}
+                  endTime={(() => {
+                    if (!startTime || !startTime.includes("T")) return "";
+                    const [d, t] = startTime.split("T");
+                    const [h, m] = t.split(":").map(Number);
+                    const total = (h || 0) * 60 + (m || 0) + (Number(durationMins) || 45);
+                    return `${d}T${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+                  })()}
+                  onChange={(nextStart, nextEnd) => {
+                    setStartTime(nextStart);
+                    const [, st] = nextStart.split("T");
+                    const [, et] = nextEnd.split("T");
+                    const [sh, sm] = st.split(":").map(Number);
+                    const [eh, em] = et.split(":").map(Number);
+                    const diff = Math.max(15, (eh * 60 + em) - (sh * 60 + sm));
+                    setDurationMins(String(diff));
+                  }}
                 />
               </div>
 

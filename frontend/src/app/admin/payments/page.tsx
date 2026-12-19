@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Plus, Receipt, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, FileDown, Plus, Receipt, RefreshCw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { CreateInvoiceModal } from "@/features/admin/components/create-invoice-m
 import { RecordPaymentModal } from "@/features/admin/components/record-payment-modal";
 import { useAdminInvoices } from "@/features/admin/hooks/use-admin-payments";
 import type { AdminInvoiceItem, InvoiceStatus } from "@/features/admin/types";
+import { downloadInvoicePdf } from "@/lib/download-pdf";
 import { formatINR } from "@/lib/utils";
 
 function getInvoiceBadgeClass(status: InvoiceStatus): string {
@@ -22,6 +23,20 @@ export default function AdminPaymentsPage() {
   const [statusFilter, setStatusFilter] = useState<InvoiceStatus | "all">("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<AdminInvoiceItem | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState("");
+
+  async function handleDownloadPdf(id: string, invoiceNumber: string) {
+    setPdfError("");
+    setDownloadingId(id);
+    try {
+      await downloadInvoicePdf(id, invoiceNumber);
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Failed to download PDF.");
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   const { data, isLoading, isError, error, refetch } = useAdminInvoices({
     status: statusFilter,
@@ -120,6 +135,13 @@ export default function AdminPaymentsPage() {
         </select>
       </div>
 
+      {pdfError && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{pdfError}</span>
+        </div>
+      )}
+
       {isLoading && (
         <Card className="border-slate-200 bg-white shadow-sm">
           <CardContent className="space-y-3 p-6">
@@ -203,17 +225,29 @@ export default function AdminPaymentsPage() {
                         </Badge>
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        {inv.status !== "PAID" ? (
+                        <div className="inline-flex items-center justify-end gap-2">
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setPaymentTarget(inv)}
+                            disabled={downloadingId === inv.id}
+                            onClick={() => void handleDownloadPdf(inv.id, inv.invoice_number)}
+                            className="gap-1"
                           >
-                            Record Pay
+                            <FileDown className="h-3.5 w-3.5" />
+                            {downloadingId === inv.id ? "..." : "PDF"}
                           </Button>
-                        ) : (
-                          <span className="text-xs text-slate-400">Settled</span>
-                        )}
+                          {inv.status !== "PAID" ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setPaymentTarget(inv)}
+                            >
+                              Record Pay
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-slate-400">Settled</span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
