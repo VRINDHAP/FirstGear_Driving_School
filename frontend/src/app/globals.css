@@ -66,3 +66,46 @@
     transition: none;
   }
 }
+
+/* Monochrome Helvetica polish for React Big Calendar */
+.rbc-calendar {
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #09090b;
+}
+
+.rbc-toolbar {
+  margin-bottom: 14px;
+  gap: 8px;
+}
+
+.rbc-toolbar button {
+  border-radius: 0.5rem;
+  border-color: #e4e4e7;
+  color: #18181b;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  padding: 6px 12px;
+  transition: background-color 100ms ease-out, color 100ms ease-out;
+}
+
+.rbc-toolbar button:hover {
+  background-color: #f4f4f5;
+}
+
+.rbc-toolbar button.rbc-active {
+  background-color: #09090b;
+  border-color: #09090b;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.rbc-event {
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 3px 6px;
+}
+
+.rbc-today {
+  background-color: #fafafa;
+}

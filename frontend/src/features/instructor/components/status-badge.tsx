@@ -2,32 +2,40 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { LessonStatus } from "@/types/shared";
 
-// Crisp monochrome Black & White badge hierarchy:
-// solid black = active/urgent, outlined dark = completed, subtle zinc = scheduled/neutral.
-const LESSON_STATUS_STYLES: Record<LessonStatus, { label: string; className: string }> = {
+// Monochrome Black & White base + crisp purposeful semantic dots/accents for instant scanning.
+const LESSON_STATUS_STYLES: Record<
+  LessonStatus,
+  { label: string; dot: string; className: string }
+> = {
   COMPLETED: {
     label: "Completed",
-    className: "border-zinc-950 bg-zinc-950 text-white",
+    dot: "bg-emerald-500",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },
   IN_PROGRESS: {
     label: "In Progress",
-    className: "border-zinc-950 bg-white text-zinc-950 ring-1 ring-zinc-950",
+    dot: "bg-amber-500",
+    className: "border-amber-200 bg-amber-50 text-amber-800",
   },
   LATE_CANCELLED: {
     label: "Late Cancelled",
-    className: "border-zinc-400 bg-zinc-100 text-zinc-800",
+    dot: "bg-amber-500",
+    className: "border-amber-200 bg-amber-50 text-amber-800",
   },
   NO_SHOW: {
     label: "No Show",
-    className: "border-zinc-900 bg-zinc-900 text-white",
+    dot: "bg-red-500",
+    className: "border-red-200 bg-red-50 text-red-700",
   },
   CANCELLED: {
     label: "Cancelled",
-    className: "border-zinc-200 bg-zinc-100 text-zinc-500",
+    dot: "bg-zinc-400",
+    className: "border-zinc-200 bg-zinc-100 text-zinc-600",
   },
   SCHEDULED: {
     label: "Scheduled",
-    className: "border-zinc-300 bg-white text-zinc-700",
+    dot: "bg-zinc-900",
+    className: "border-zinc-200 bg-white text-zinc-800",
   },
 };
 
@@ -43,10 +51,11 @@ export function LessonStatusBadge({
     <Badge
       variant="outline"
       className={cn(
-        "px-2.5 py-0.5 text-[11px] font-semibold tracking-wide",
-        inverted ? "border-white/30 bg-white/10 text-white" : style.className
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide",
+        inverted ? "border-white/25 bg-white/10 text-white" : style.className
       )}
     >
+      <span className={cn("h-1.5 w-1.5 rounded-full", inverted ? "bg-white" : style.dot)} />
       {style.label}
     </Badge>
   );
@@ -57,12 +66,18 @@ export function AvailabilityBadge({ isOnLeave }: { isOnLeave: boolean }) {
     <Badge
       variant="outline"
       className={cn(
-        "px-2.5 py-0.5 text-[11px] font-semibold tracking-wide",
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide",
         isOnLeave
-          ? "border-zinc-950 bg-white text-zinc-950 ring-1 ring-zinc-950"
-          : "border-zinc-950 bg-zinc-950 text-white"
+          ? "border-amber-300 bg-amber-50 text-amber-900"
+          : "border-emerald-200 bg-emerald-50 text-emerald-800"
       )}
     >
+      <span
+        className={cn(
+          "h-1.5 w-1.5 rounded-full",
+          isOnLeave ? "bg-amber-500" : "bg-emerald-500"
+        )}
+      />
       {isOnLeave ? "On Leave" : "On Duty"}
     </Badge>
   );

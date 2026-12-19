@@ -25,6 +25,34 @@ interface TimetableCalendarProps {
   selectable?: boolean;
 }
 
+function eventPropGetter(event: CalendarLessonEvent) {
+  if (event.status === "COMPLETED") {
+    return {
+      style: {
+        backgroundColor: "#059669",
+        borderColor: "#047857",
+        color: "#FFFFFF",
+      },
+    };
+  }
+  if (event.status === "IN_PROGRESS") {
+    return {
+      style: {
+        backgroundColor: "#D97706",
+        borderColor: "#B45309",
+        color: "#FFFFFF",
+      },
+    };
+  }
+  return {
+    style: {
+      backgroundColor: "#09090B",
+      borderColor: "#09090B",
+      color: "#FFFFFF",
+    },
+  };
+}
+
 export function TimetableCalendar({
   events,
   defaultView = "week",
@@ -33,7 +61,7 @@ export function TimetableCalendar({
   selectable = false,
 }: TimetableCalendarProps) {
   return (
-    <div className="h-[640px] rounded-lg border bg-white p-4">
+    <div className="h-[640px] rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
       <Calendar<CalendarLessonEvent>
         localizer={localizer}
         events={events}
@@ -46,6 +74,7 @@ export function TimetableCalendar({
         selectable={selectable}
         onSelectEvent={onSelectEvent}
         onSelectSlot={onSelectSlot}
+        eventPropGetter={eventPropGetter}
       />
     </div>
   );

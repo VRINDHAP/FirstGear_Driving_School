@@ -2,11 +2,20 @@
 
 // Timetable: React Big Calendar (shared component) + a lesson card for the selected event.
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TimetableCalendar } from "@/components/shared/timetable-calendar";
 import { LessonActions } from "@/features/instructor/components/lesson-actions";
+
+// Lazy-load React Big Calendar only on calendar routes so other pages stay blazing fast.
+const TimetableCalendar = dynamic(
+  () => import("@/components/shared/timetable-calendar").then((m) => m.TimetableCalendar),
+  {
+    ssr: false,
+    loading: () => <div className="h-[640px] animate-pulse rounded-xl border border-zinc-200 bg-white" />,
+  }
+);
 import { LessonCard } from "@/features/instructor/components/lesson-card";
 import { PageHeader } from "@/features/instructor/components/page-header";
 import { EmptyCard, ErrorCard, LoadingCards } from "@/features/instructor/components/state-views";

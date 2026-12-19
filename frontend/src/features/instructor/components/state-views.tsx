@@ -19,18 +19,18 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-xl border border-zinc-950 bg-zinc-950 p-4 text-sm text-white sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="flex items-center gap-2">
-        <AlertCircle className="h-4 w-4 shrink-0" />
+      <div className="flex items-center gap-2 font-medium">
+        <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
         <span>{message}</span>
       </div>
       {onRetry && (
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
           onClick={onRetry}
-          className="fg-press min-h-10 gap-1.5 bg-white text-zinc-950 hover:bg-zinc-200"
+          className="fg-press min-h-10 gap-1.5 border-red-200 bg-white text-red-700 hover:bg-red-100"
         >
           <RefreshCw className="h-4 w-4" />
           Retry
@@ -54,9 +54,9 @@ export function InlineError({ message }: { message: string }) {
   return (
     <div
       role="alert"
-      className="flex items-center gap-2 rounded-lg border border-zinc-950 bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950"
+      className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700"
     >
-      <AlertCircle className="h-4 w-4 shrink-0" />
+      <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
       <span>{message}</span>
     </div>
   );
