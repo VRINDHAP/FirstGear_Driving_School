@@ -15,8 +15,7 @@ function readRoleFromCookie(): UserRole | null {
     val === "ADMIN" ||
     val === "INSTRUCTOR" ||
     val === "STAFF" ||
-    val === "LEARNER" ||
-    val === "PARENT"
+    val === "LEARNER"
   ) {
     return val;
   }

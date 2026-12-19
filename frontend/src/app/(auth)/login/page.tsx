@@ -112,7 +112,7 @@ export default function LoginPage() {
           </form>
 
           <p className="mt-5 text-center text-sm text-zinc-600">
-            New learner or parent?{" "}
+            New learner?{" "}
             <Link
               href="/register"
               prefetch={true}

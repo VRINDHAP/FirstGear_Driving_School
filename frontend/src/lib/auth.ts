@@ -40,7 +40,7 @@ export function getPortalHomeByRole(role: UserRole): string {
       return "/staff/dashboard";
     case "LEARNER":
       return "/learner/dashboard";
-    case "PARENT":
-      return "/parent/dashboard";
+    default:
+      return "/login";
   }
 }

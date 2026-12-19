@@ -7,7 +7,6 @@ import { adminRoutes } from "./modules/admin/admin.routes.js";
 import { learnerRoutes } from "./modules/learner/learner.routes.js";
 import { instructorRoutes } from "./modules/instructor/instructor.routes.js";
 import { staffRoutes } from "./modules/staff/staff.routes.js";
-import { parentRoutes } from "./modules/parent/parent.routes.js";
 import { invoicePdfRoutes } from "./modules/invoices/invoices.routes.js";
 import { schedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
 import { publicRoutes } from "./modules/public/public.routes.js";
@@ -45,7 +44,6 @@ export function createApp() {
         "/api/v1/learner",
         "/api/v1/instructor",
         "/api/v1/staff",
-        "/api/v1/parent",
       ],
     });
   });
@@ -60,7 +58,6 @@ export function createApp() {
   app.use(`${env.apiV1Prefix}/learner`, learnerRoutes); // Sooraj
   app.use(`${env.apiV1Prefix}/instructor`, instructorRoutes); // Surya
   app.use(`${env.apiV1Prefix}/staff`, staffRoutes); // Vrindha
-  app.use(`${env.apiV1Prefix}/parent`, parentRoutes); // Vrindha
   app.use(`${env.apiV1Prefix}/invoices`, invoicePdfRoutes); // GST Tax Invoice PDF
   app.use(`${env.apiV1Prefix}/scheduling`, schedulingRoutes); // Smart slot scheduler
   app.use(`${env.apiV1Prefix}/public`, publicRoutes); // Public landing page enquiries

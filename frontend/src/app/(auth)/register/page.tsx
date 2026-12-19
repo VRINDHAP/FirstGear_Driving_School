@@ -7,7 +7,6 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useRegister } from "@/features/auth/hooks/use-auth";
-import type { PublicSignupRole } from "@/features/auth/types";
 import { getPortalHomeByRole } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { GenderType } from "@/types/shared";
@@ -16,11 +15,9 @@ export default function RegisterPage() {
   const router = useRouter();
   const registerMutation = useRegister();
 
-  const [role, setRole] = useState<PublicSignupRole>("LEARNER");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [childPhone, setChildPhone] = useState("");
   const [gender, setGender] = useState<GenderType>("OTHER");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -42,10 +39,6 @@ export default function RegisterPage() {
       setLocalError("Passwords do not match.");
       return;
     }
-    if (role === "PARENT" && childPhone.trim().length < 10) {
-      setLocalError("Enter your child's registered phone number.");
-      return;
-    }
 
     registerMutation.mutate(
       {
@@ -55,8 +48,7 @@ export default function RegisterPage() {
         password,
         confirm_password: confirmPassword,
         gender,
-        role,
-        child_phone: role === "PARENT" ? childPhone.trim() : null,
+        role: "LEARNER",
       },
       {
         onSuccess: (data) => {
@@ -84,40 +76,12 @@ export default function RegisterPage() {
             Create account
           </CardTitle>
           <CardDescription className="text-sm text-zinc-500">
-            Sign up as a learner or parent. Staff and instructor accounts are issued by the school.
+            Sign up as a learner. Staff and instructor accounts are issued by the school.
           </CardDescription>
         </CardHeader>
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Public Role Segmented Switcher (Learner & Parent ONLY) */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100 p-1">
-              {(
-                [
-                  { value: "LEARNER", label: "Learner" },
-                  { value: "PARENT", label: "Parent" },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => {
-                    setRole(option.value);
-                    setLocalError(null);
-                  }}
-                  aria-pressed={role === option.value}
-                  className={cn(
-                    "fg-press rounded-lg py-2 text-sm font-semibold transition-colors",
-                    role === option.value
-                      ? "bg-zinc-950 text-white shadow-sm"
-                      : "text-zinc-600 hover:text-zinc-950"
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-
             <div className="space-y-1.5">
               <label htmlFor="reg-name" className="text-xs font-semibold text-zinc-700">
                 Full Name
@@ -168,28 +132,6 @@ export default function RegisterPage() {
                 />
               </div>
             </div>
-
-            {role === "PARENT" && (
-              <div className="space-y-1.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
-                <label htmlFor="reg-child-phone" className="text-xs font-semibold text-zinc-900">
-                  Child&apos;s Registered Phone Number
-                </label>
-                <input
-                  id="reg-child-phone"
-                  type="tel"
-                  required
-                  minLength={10}
-                  maxLength={20}
-                  value={childPhone}
-                  onChange={(e) => setChildPhone(e.target.value)}
-                  placeholder="Learner's 10-digit phone"
-                  className="h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-                <p className="text-[11px] text-zinc-500">
-                  Your child must register as a Learner first so we can link both accounts.
-                </p>
-              </div>
-            )}
 
             <div className="space-y-1.5">
               <label htmlFor="reg-gender" className="text-xs font-semibold text-zinc-700">

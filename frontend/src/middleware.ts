@@ -5,7 +5,6 @@ const PORTAL_ROLE_MAP: Record<string, string[]> = {
   "/instructor": ["INSTRUCTOR", "ADMIN"],
   "/staff": ["STAFF", "ADMIN"],
   "/learner": ["LEARNER"],
-  "/parent": ["PARENT"],
 };
 
 export function middleware(request: NextRequest) {
@@ -34,6 +33,5 @@ export const config = {
     "/instructor/:path*",
     "/staff/:path*",
     "/learner/:path*",
-    "/parent/:path*",
   ],
 };
