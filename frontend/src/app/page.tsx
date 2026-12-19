@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { ArrowRight, Check, Clock, ShieldCheck } from "lucide-react";
 import {
-  CardDotPattern,
-  CheckSealSvg,
-  NotebookSvg,
-  RouteMapSvg,
-  SpeedGaugeSvg,
-  SteeringWheelSvg,
-} from "@/features/instructor/components/card-svgs";
+  ArrowRight,
+  CalendarCheck,
+  Check,
+  Clock,
+  IdCard,
+  ShieldCheck,
+  TrendingUp,
+  UserPlus,
+} from "lucide-react";
+import { CardDotPattern } from "@/features/instructor/components/card-svgs";
 
 const COURSES = [
   {
@@ -68,60 +70,22 @@ const STEPS = [
   {
     step: "01",
     title: "Create your account",
-    description: "Register as a Learner or Parent in under a minute. Upload KYC documents once.",
+    icon: UserPlus,
   },
   {
     step: "02",
     title: "Book conflict-free slots",
-    description: "Pick morning or evening slots between 6 AM and 8 PM. Choose home pick-up or a woman instructor.",
+    icon: CalendarCheck,
   },
   {
     step: "03",
     title: "Track every driving skill",
-    description: "After each lesson, your instructor logs steering, clutch, hill start, and reverse parking scores.",
+    icon: TrendingUp,
   },
   {
     step: "04",
     title: "Drive away licensed",
-    description: "Automatic 30-day & 6-month RTO reminders, mock road-sign tests, and your practice car on test day.",
-  },
-];
-
-const PORTALS = [
-  {
-    title: "Learner",
-    badge: "Student",
-    href: "/learner/dashboard",
-    description: "Book lessons, view quota countdown, take road-sign quizzes, and track your licence.",
-    icon: <RouteMapSvg className="h-9 w-9" />,
-  },
-  {
-    title: "Parent",
-    badge: "Guardian",
-    href: "/parent/dashboard",
-    description: "Follow your child's attendance, skill ratings, RTO dates, and GST receipts.",
-    icon: <CheckSealSvg className="h-9 w-9" />,
-  },
-  {
-    title: "Instructor",
-    badge: "Tutor",
-    href: "/instructor/dashboard",
-    description: "Today's pick-ups, fast lesson notes, learner history, breakdown alerts, and earnings.",
-    icon: <SteeringWheelSvg className="h-9 w-9" />,
-  },
-  {
-    title: "Staff Desk",
-    badge: "Office",
-    href: "/staff/dashboard",
-    description: "Handle enquiries, admissions, KYC onboarding, RTO paperwork, and walk-in payments.",
-    icon: <NotebookSvg className="h-9 w-9" />,
-  },
-  {
-    title: "Owner / Admin",
-    badge: "Admin",
-    href: "/admin/dashboard",
-    description: "School analytics, master timetable, fleet maintenance, GST billing, and payroll.",
-    icon: <SpeedGaugeSvg className="h-9 w-9" />,
+    icon: IdCard,
   },
 ];
 
@@ -225,7 +189,7 @@ export default function HomePage() {
     <div className="min-h-screen bg-zinc-50 text-zinc-950">
       {/* Sticky Minimal Top Nav */}
       <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 md:px-10">
+        <div className="flex h-16 w-full items-center justify-between px-5 md:px-10">
           <BrandLogo />
 
           <nav className="hidden items-center gap-7 text-sm font-medium text-zinc-600 md:flex">
@@ -235,27 +199,15 @@ export default function HomePage() {
             <a href="#how-it-works" className="hover:text-zinc-950">
               How it works
             </a>
-            <a href="#portals" className="hover:text-zinc-950">
-              Portals
-            </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/login"
-              prefetch={true}
-              className="fg-press inline-flex h-9 items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/register"
-              prefetch={true}
-              className="fg-press hidden h-9 items-center justify-center rounded-lg bg-zinc-950 px-4 text-sm font-medium text-white hover:bg-zinc-800 sm:inline-flex"
-            >
-              Get started
-            </Link>
-          </div>
+          <Link
+            href="/login"
+            prefetch={true}
+            className="fg-press inline-flex h-9 items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
+          >
+            Sign in
+          </Link>
         </div>
       </header>
 
@@ -263,11 +215,6 @@ export default function HomePage() {
         {/* Hero Section */}
         <section className="grid items-center gap-10 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-7">
-            <p className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1 text-xs font-semibold text-zinc-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Pune (MH-12) · Accepting new learners
-            </p>
-
             <h1 className="text-4xl font-bold leading-[1.08] tracking-tight text-zinc-950 sm:text-5xl lg:text-6xl">
               Learn to drive with calm, structure, and confidence.
             </h1>
@@ -420,86 +367,30 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map((item) => (
-              <div
-                key={item.step}
-                className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
-              >
-                <p className="text-xs font-bold tabular-nums tracking-widest text-zinc-400">
-                  STEP {item.step}
-                </p>
-                <h3 className="mt-2.5 text-base font-bold tracking-tight text-zinc-950">
-                  {item.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-zinc-600">{item.description}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Portals Directory */}
-        <section id="portals" className="scroll-mt-24 space-y-8">
-          <div className="border-b border-zinc-200 pb-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
-              Dedicated Portals
-            </p>
-            <h2 className="mt-1 text-3xl font-bold tracking-tight text-zinc-950">
-              One platform for everyone at FirstGear.
-            </h2>
-          </div>
-
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {PORTALS.map((portal) => (
-              <Link
-                key={portal.href}
-                href={portal.href}
-                prefetch={true}
-                className="fg-card group flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
-              >
-                <div>
-                  <div className="mb-4 flex items-start justify-between gap-3">
-                    <div className="text-zinc-900/20 transition-colors duration-100 group-hover:text-zinc-950">
-                      {portal.icon}
+            {STEPS.map((item) => {
+              const StepIcon = item.icon;
+              return (
+                <div
+                  key={item.step}
+                  className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold tabular-nums tracking-widest text-zinc-400">
+                      STEP {item.step}
+                    </p>
+                    <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900">
+                      <StepIcon className="h-4 w-4" aria-hidden="true" />
                     </div>
-                    <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700">
-                      {portal.badge}
-                    </span>
                   </div>
-                  <h3 className="text-lg font-bold tracking-tight text-zinc-950">{portal.title}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
-                    {portal.description}
-                  </p>
+                  <h3 className="mt-4 text-base font-bold tracking-tight text-zinc-950">
+                    {item.title}
+                  </h3>
                 </div>
-                <p className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-950">
-                  Open portal
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform duration-100 group-hover:translate-x-0.5" />
-                </p>
-              </Link>
-            ))}
+              );
+            })}
           </div>
         </section>
       </main>
-
-      {/* Minimal Footer */}
-      <footer className="border-t border-zinc-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-8 text-sm text-zinc-500 sm:flex-row sm:items-center sm:justify-between md:px-10">
-          <p>
-            <strong className="font-semibold text-zinc-950">FirstGear Driving School</strong> ·
-            Pune, Maharashtra (MH-12)
-          </p>
-          <div className="flex items-center gap-6 font-medium">
-            <a href="#courses" className="hover:text-zinc-950">
-              Courses
-            </a>
-            <Link href="/login" prefetch={true} className="hover:text-zinc-950">
-              Sign in
-            </Link>
-            <Link href="/register" prefetch={true} className="hover:text-zinc-950">
-              Register
-            </Link>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }
