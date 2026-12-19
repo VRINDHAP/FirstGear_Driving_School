@@ -291,3 +291,245 @@ export async function convertEnquiryToLearner(enquiryId) {
     learner: learner,
   };
 }
+
+// ============================================================================
+// 4. LEARNERS MODULE (List, Detail, Update)
+// ============================================================================
+// Exact select using columns from database/schema.sql (`learners` + linked tables).
+const LEARNER_SELECT = `
+  id,
+  user_id,
+  parent_user_id,
+  date_of_birth,
+  address,
+  pickup_address,
+  needs_pickup,
+  prefers_female_instructor,
+  has_existing_ll,
+  primary_vehicle_id,
+  id_proof_url,
+  address_proof_url,
+  photo_url,
+  digital_signature_url,
+  enrollment_signed_at,
+  kyc_verified,
+  created_at,
+  updated_at,
+  user:users!learners_user_id_fkey(id, full_name, email, phone, gender, is_active),
+  parent:users!learners_parent_user_id_fkey(id, full_name, phone, email),
+  primary_vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
+  enrollments(id, status, total_lessons, lessons_completed, lessons_remaining, extra_lessons_taken, start_date, completed_at, course:courses(id, name, code)),
+  invoices(id, invoice_number, total_amount, amount_paid, balance_due, status, due_date),
+  licence_applications(id, stage, ll_number, ll_issue_date, dl_eligible_date, ll_expiry_date, dl_test_date, dl_number, attempt_count)
+`;
+
+const ENROLLMENT_STATUS_FILTERS = ["ACTIVE", "COMPLETED", "PAUSED", "CANCELLED"];
+
+// Formats a joined learner row into a consistent shape for the Staff API.
+function formatLearnerRecord(row) {
+  const enrollments = row.enrollments || [];
+  const activeEnrollment =
+    enrollments.find((enrollment) => enrollment.status === "ACTIVE") ||
+    enrollments[0] ||
+    null;
+
+  const invoices = row.invoices || [];
+  const totalPaid = invoices.reduce(
+    (sum, invoice) => sum + Number(invoice.amount_paid || 0),
+    0
+  );
+  const balanceDue = invoices.reduce(
+    (sum, invoice) => sum + Number(invoice.balance_due || 0),
+    0
+  );
+
+  const licenceApplications = row.licence_applications || [];
+  const latestLicence = licenceApplications[0] || null;
+
+  const docsUploadedCount = [
+    row.id_proof_url,
+    row.address_proof_url,
+    row.photo_url,
+  ].filter(Boolean).length;
+
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    parent_user_id: row.parent_user_id,
+    full_name: row.user?.full_name || "Unknown",
+    email: row.user?.email || "",
+    phone: row.user?.phone || "",
+    gender: row.user?.gender || null,
+    is_active: row.user?.is_active ?? true,
+    parent_name: row.parent?.full_name || null,
+    parent_phone: row.parent?.phone || null,
+    parent_email: row.parent?.email || null,
+    date_of_birth: row.date_of_birth,
+    address: row.address,
+    pickup_address: row.pickup_address,
+    needs_pickup: Boolean(row.needs_pickup),
+    prefers_female_instructor: Boolean(row.prefers_female_instructor),
+    has_existing_ll: Boolean(row.has_existing_ll),
+    primary_vehicle_id: row.primary_vehicle_id,
+    primary_vehicle: row.primary_vehicle || null,
+    id_proof_url: row.id_proof_url,
+    address_proof_url: row.address_proof_url,
+    photo_url: row.photo_url,
+    digital_signature_url: row.digital_signature_url,
+    enrollment_signed_at: row.enrollment_signed_at,
+    kyc_verified: Boolean(row.kyc_verified),
+    docs_uploaded_count: docsUploadedCount,
+    has_signature: Boolean(row.digital_signature_url),
+    course_name: activeEnrollment?.course?.name || null,
+    enrollment_status: activeEnrollment?.status || null,
+    lessons_completed: activeEnrollment?.lessons_completed ?? 0,
+    lessons_remaining: activeEnrollment?.lessons_remaining ?? 0,
+    total_lessons: activeEnrollment?.total_lessons ?? 0,
+    total_paid: Number(totalPaid.toFixed(2)),
+    balance_due: Number(balanceDue.toFixed(2)),
+    licence_stage: latestLicence?.stage || null,
+    enrollments: enrollments,
+    invoices: invoices,
+    licence_applications: licenceApplications,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+// Helper to translate Supabase errors cleanly into AppError.
+function throwLearnerDbError(error) {
+  if (error.code === "22P02") {
+    throw new AppError(400, "Invalid learner ID format.", "VALIDATION_ERROR");
+  }
+  throw new AppError(500, error.message, "DB_ERROR");
+}
+
+// Fetch learners ordered by created_at descending, with optional search & status filter.
+export async function getAllLearners({ search = "", status = "" } = {}) {
+  const result = await supabase
+    .from("learners")
+    .select(LEARNER_SELECT)
+    .order("created_at", { ascending: false });
+
+  if (result.error) {
+    throw new AppError(500, result.error.message, "DB_ERROR");
+  }
+
+  const term = String(search || "").trim().toLowerCase();
+  const normalizedStatus = String(status || "").trim().toUpperCase();
+
+  return (result.data || [])
+    .map(formatLearnerRecord)
+    .filter((learner) => {
+      // Optional status filter (supports enrollment_status values + KYC status values).
+      if (normalizedStatus !== "" && normalizedStatus !== "ALL") {
+        if (normalizedStatus === "KYC_VERIFIED" || normalizedStatus === "VERIFIED") {
+          if (!learner.kyc_verified) return false;
+        } else if (normalizedStatus === "KYC_PENDING" || normalizedStatus === "PENDING") {
+          if (learner.kyc_verified) return false;
+        } else if (normalizedStatus === "NOT_ENROLLED") {
+          if (learner.enrollment_status !== null) return false;
+        } else if (ENROLLMENT_STATUS_FILTERS.includes(normalizedStatus)) {
+          if (learner.enrollment_status !== normalizedStatus) return false;
+        } else {
+          return false;
+        }
+      }
+
+      // Optional case-insensitive search on name or phone.
+      if (term !== "") {
+        const matchesName = learner.full_name.toLowerCase().includes(term);
+        const matchesPhone = learner.phone.toLowerCase().includes(term);
+        if (!matchesName && !matchesPhone) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+}
+
+// Fetch a single learner by ID, throwing 404 AppError if not found.
+export async function getLearnerById(id) {
+  const result = await supabase
+    .from("learners")
+    .select(LEARNER_SELECT)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (result.error) {
+    throwLearnerDbError(result.error);
+  }
+
+  if (!result.data) {
+    throw new AppError(404, "Learner not found.", "NOT_FOUND");
+  }
+
+  return formatLearnerRecord(result.data);
+}
+
+// Update editable learner details using only valid columns from database/schema.sql.
+export async function updateLearner(id, data = {}) {
+  const updates = {};
+
+  if (Object.prototype.hasOwnProperty.call(data, "date_of_birth")) {
+    const rawDob = data.date_of_birth;
+    updates.date_of_birth =
+      rawDob === null || String(rawDob).trim() === "" ? null : String(rawDob).trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "address")) {
+    const rawAddress = data.address;
+    updates.address =
+      rawAddress === null || String(rawAddress).trim() === ""
+        ? null
+        : String(rawAddress).trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "pickup_address")) {
+    const rawPickup = data.pickup_address;
+    updates.pickup_address =
+      rawPickup === null || String(rawPickup).trim() === ""
+        ? null
+        : String(rawPickup).trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "needs_pickup")) {
+    updates.needs_pickup = Boolean(data.needs_pickup);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "prefers_female_instructor")) {
+    updates.prefers_female_instructor = Boolean(data.prefers_female_instructor);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "has_existing_ll")) {
+    updates.has_existing_ll = Boolean(data.has_existing_ll);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "kyc_verified")) {
+    updates.kyc_verified = Boolean(data.kyc_verified);
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw new AppError(400, "No valid learner fields provided to update.", "VALIDATION_ERROR");
+  }
+
+  updates.updated_at = new Date().toISOString();
+
+  const result = await supabase
+    .from("learners")
+    .update(updates)
+    .eq("id", id)
+    .select(LEARNER_SELECT)
+    .maybeSingle();
+
+  if (result.error) {
+    throwLearnerDbError(result.error);
+  }
+
+  if (!result.data) {
+    throw new AppError(404, "Learner not found.", "NOT_FOUND");
+  }
+
+  return formatLearnerRecord(result.data);
+}
