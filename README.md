@@ -15,7 +15,7 @@ Unified management system for FirstGear Driving School (Pune) with role-based po
 | Surya | Instructor | [`docs/surya-instructor.md`](docs/surya-instructor.md) |
 | Vrindha | Staff / Tutor & Parent | [`docs/vrindha-staff-parent.md`](docs/vrindha-staff-parent.md) |
 
-See [`plan.md`](plan.md) for architecture, UI standards, API contracts, and Git rules.
+See [`plan.md`](plan.md) for architecture, UI standards, API contracts, and Git rules, and [`docs/project-structure.md`](docs/project-structure.md) for the detailed folder-and-file guide.
 
 ## Quick Start
 ```bash
