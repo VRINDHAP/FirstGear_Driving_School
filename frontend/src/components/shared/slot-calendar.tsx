@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -8,29 +8,54 @@ import {
   CheckCircle2,
   Clock,
   MapPin,
-  Sparkles,
+  User,
   UserCheck,
+  Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 type VehicleKind = "CAR" | "SCOOTER";
 
-interface RecommendedAssignment {
-  score: number;
-  reasons: string[];
-  instructor: {
-    id: string;
-    full_name: string;
-    gender: string;
-    shift: string;
-  };
-  vehicle: {
-    id: string;
-    code: string;
-    model_name: string;
-    registration_no: string;
-  };
+type UnavailableReason =
+  | "PAST"
+  | "LEARNER_CONFLICT"
+  | "NO_FEMALE_INSTRUCTOR"
+  | "NO_INSTRUCTOR"
+  | "OFF_SHIFT"
+  | "INSTRUCTOR_BUSY"
+  | "FULL"
+  | "NO_VEHICLE"
+  | null;
+
+interface InstructorOption {
+  id: string;
+  full_name: string;
+  gender: string;
+  shift: string;
+  shift_label: string;
+  can_teach_car: boolean;
+  can_teach_scooter: boolean;
+  is_on_leave: boolean;
+  eligible: boolean;
+  disabled_reason: string | null;
+  open_slots_count: number;
+}
+
+interface FreeInstructor {
+  id: string;
+  full_name: string;
+  gender: string;
+  shift: string;
+  shift_label: string;
+}
+
+interface FreeVehicle {
+  id: string;
+  code: string;
+  model_name: string;
+  registration_no: string;
+  is_primary: boolean;
 }
 
 interface SlotItem {
@@ -41,9 +66,12 @@ interface SlotItem {
   period: "MORNING" | "AFTERNOON" | "EVENING";
   duration_mins: number;
   is_past: boolean;
+  learner_conflict: boolean;
   available: boolean;
+  unavailable_reason: UnavailableReason;
   available_capacity: number;
-  recommended: RecommendedAssignment | null;
+  free_instructors: FreeInstructor[];
+  free_vehicles: FreeVehicle[];
 }
 
 interface SlotsResponse {
@@ -51,7 +79,16 @@ interface SlotsResponse {
   vehicle_kind: VehicleKind;
   duration_mins: number;
   female_only: boolean;
+  selected_instructor_id: string | null;
+  instructors: InstructorOption[];
   slots: SlotItem[];
+  learner_context: {
+    pickup_address: string;
+    prefers_female_instructor: boolean;
+    lessons_remaining: number;
+    has_active_enrollment: boolean;
+    extra_lesson_fee_inr: number;
+  } | null;
 }
 
 function toIstDateStr(dayOffset = 0): string {
@@ -70,6 +107,27 @@ function formatDayPill(dateStr: string) {
   };
 }
 
+function reasonLabel(reason: UnavailableReason): string {
+  switch (reason) {
+    case "PAST":
+      return "Past";
+    case "LEARNER_CONFLICT":
+      return "Already booked";
+    case "OFF_SHIFT":
+      return "Off shift";
+    case "INSTRUCTOR_BUSY":
+      return "Busy";
+    case "NO_FEMALE_INSTRUCTOR":
+      return "No woman free";
+    case "NO_VEHICLE":
+      return "No vehicle";
+    case "NO_INSTRUCTOR":
+      return "No instructor";
+    default:
+      return "Full";
+  }
+}
+
 const PRESETS: { id: string; label: string; kind: VehicleKind; duration: number }[] = [
   { id: "car-45", label: "Car · 45 min", kind: "CAR", duration: 45 },
   { id: "scooter-30", label: "Scooter · 30 min", kind: "SCOOTER", duration: 30 },
@@ -80,35 +138,115 @@ export function SlotCalendar() {
   const queryClient = useQueryClient();
 
   const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => toIstDateStr(i)), []);
+  const maxDate = useMemo(() => toIstDateStr(30), []);
+
   const [date, setDate] = useState(weekDays[0]);
   const [presetId, setPresetId] = useState("car-45");
-  const [femaleOnly, setFemaleOnly] = useState(false);
+  const [femaleOnly, setFemaleOnly] = useState<boolean | null>(null); // null = use saved profile preference once loaded
+  const [selectedInstructorFilter, setSelectedInstructorFilter] = useState<string>("");
+
+  const [selectedStart, setSelectedStart] = useState<string | null>(null);
+  const [chosenInstructorId, setChosenInstructorId] = useState<string>("");
+  const [chosenVehicleId, setChosenVehicleId] = useState<string>("");
   const [pickupRequired, setPickupRequired] = useState(false);
   const [pickupAddress, setPickupAddress] = useState("");
-  const [selectedStart, setSelectedStart] = useState<string | null>(null);
-  const [bookedInfo, setBookedInfo] = useState<{ label: string; instructor: string; vehicle: string } | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [bookedInfo, setBookedInfo] = useState<{
+    label: string;
+    instructor: string;
+    vehicle: string;
+    isExtra: boolean;
+  } | null>(null);
 
   const preset = PRESETS.find((p) => p.id === presetId) ?? PRESETS[0];
 
   const slotsQuery = useQuery({
-    queryKey: ["scheduling", "slots", date, preset.kind, preset.duration, femaleOnly],
+    queryKey: [
+      "scheduling",
+      "slots",
+      date,
+      preset.kind,
+      preset.duration,
+      femaleOnly === null ? "auto" : femaleOnly,
+      selectedInstructorFilter,
+    ],
     queryFn: async () => {
       const qs = new URLSearchParams({
         date,
         vehicle_kind: preset.kind,
         duration_mins: String(preset.duration),
-        female_only: String(femaleOnly),
       });
+      if (femaleOnly !== null) qs.set("female_only", String(femaleOnly));
+      if (selectedInstructorFilter) qs.set("instructor_id", selectedInstructorFilter);
       const res = await apiRequest<SlotsResponse>(`/scheduling/slots?${qs.toString()}`);
       return res.data;
     },
   });
 
+  const effectiveFemaleOnly =
+    femaleOnly !== null
+      ? femaleOnly
+      : Boolean(slotsQuery.data?.learner_context?.prefers_female_instructor);
+
+  const instructors = slotsQuery.data?.instructors ?? [];
+  const slots = slotsQuery.data?.slots ?? [];
+  const learnerCtx = slotsQuery.data?.learner_context ?? null;
+
+  // Pre-fill saved pickup address once loaded (if user hasn't typed one yet).
+  useEffect(() => {
+    if (learnerCtx?.pickup_address && !pickupAddress) {
+      setPickupAddress(learnerCtx.pickup_address);
+    }
+  }, [learnerCtx?.pickup_address, pickupAddress]);
+
+  // If the selected instructor filter is no longer eligible (e.g. switched Car -> Scooter or toggled Woman only), clear it.
+  useEffect(() => {
+    if (!selectedInstructorFilter || slotsQuery.isLoading) return;
+    const stillValid = instructors.some(
+      (i) => i.id === selectedInstructorFilter && i.eligible
+    );
+    if (!stillValid) {
+      setSelectedInstructorFilter("");
+      setSelectedStart(null);
+    }
+  }, [instructors, selectedInstructorFilter, slotsQuery.isLoading]);
+
+  const selectedSlot = useMemo(
+    () => slots.find((s) => s.start_time === selectedStart && s.available) ?? null,
+    [slots, selectedStart]
+  );
+
+  // Sync default instructor & vehicle choice whenever the selected slot changes.
+  useEffect(() => {
+    if (!selectedSlot) {
+      setChosenInstructorId("");
+      setChosenVehicleId("");
+      return;
+    }
+    const instExists = selectedSlot.free_instructors.some((i) => i.id === chosenInstructorId);
+    if (!instExists) {
+      const preferred =
+        selectedSlot.free_instructors.find((i) => i.id === selectedInstructorFilter) ??
+        selectedSlot.free_instructors[0];
+      setChosenInstructorId(preferred?.id ?? "");
+    }
+    const vehExists = selectedSlot.free_vehicles.some((v) => v.id === chosenVehicleId);
+    if (!vehExists) {
+      const preferredVeh =
+        selectedSlot.free_vehicles.find((v) => v.is_primary) ?? selectedSlot.free_vehicles[0];
+      setChosenVehicleId(preferredVeh?.id ?? "");
+    }
+  }, [selectedSlot, selectedInstructorFilter, chosenInstructorId, chosenVehicleId]);
+
   const bookMutation = useMutation({
     mutationFn: async (slot: SlotItem) => {
       const res = await apiRequest<{
         label: string;
-        assignment: RecommendedAssignment;
+        lesson: { is_extra_lesson: boolean };
+        assignment: {
+          instructor: { id: string; full_name: string };
+          vehicle: { id: string; code: string; model_name: string };
+        };
       }>("/scheduling/assign", {
         method: "POST",
         body: JSON.stringify({
@@ -116,7 +254,9 @@ export function SlotCalendar() {
           start_time: slot.start_time,
           vehicle_kind: preset.kind,
           duration_mins: preset.duration,
-          female_only: femaleOnly,
+          female_only: effectiveFemaleOnly,
+          instructor_id: chosenInstructorId || null,
+          vehicle_id: chosenVehicleId || null,
           pickup_required: pickupRequired,
           pickup_address: pickupRequired ? pickupAddress.trim() || null : null,
           book: true,
@@ -129,16 +269,37 @@ export function SlotCalendar() {
         label: data.label,
         instructor: data.assignment.instructor.full_name,
         vehicle: `${data.assignment.vehicle.code} (${data.assignment.vehicle.model_name})`,
+        isExtra: Boolean(data.lesson.is_extra_lesson),
       });
       setSelectedStart(null);
+      setLocalError(null);
       void queryClient.invalidateQueries({ queryKey: ["scheduling", "slots"] });
       void queryClient.invalidateQueries({ queryKey: ["lessons"] });
       void queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] });
     },
+    onError: () => {
+      // Refresh availability immediately in case another learner took the slot.
+      void queryClient.invalidateQueries({ queryKey: ["scheduling", "slots"] });
+    },
   });
 
-  const slots = slotsQuery.data?.slots ?? [];
-  const selectedSlot = slots.find((s) => s.start_time === selectedStart && s.available) ?? null;
+  const handleConfirm = () => {
+    setLocalError(null);
+    if (!selectedSlot) return;
+    if (!chosenInstructorId) {
+      setLocalError("Please choose an instructor for this time slot.");
+      return;
+    }
+    if (!chosenVehicleId) {
+      setLocalError("Please choose a vehicle for this time slot.");
+      return;
+    }
+    if (pickupRequired && !pickupAddress.trim()) {
+      setLocalError("Enter a pick-up address or uncheck home pick-up.");
+      return;
+    }
+    bookMutation.mutate(selectedSlot);
+  };
 
   const grouped = useMemo(
     () => [
@@ -150,6 +311,10 @@ export function SlotCalendar() {
   );
 
   const openSlotsCount = slots.filter((s) => s.available).length;
+  const eligibleInstructorCount = instructors.filter((i) => i.eligible).length;
+  const isExtraLesson =
+    learnerCtx !== null &&
+    (!learnerCtx.has_active_enrollment || learnerCtx.lessons_remaining <= 0);
 
   return (
     <div className="space-y-6">
@@ -162,15 +327,16 @@ export function SlotCalendar() {
           <div>
             <p className="font-semibold">Lesson booked for {bookedInfo.label}</p>
             <p className="text-emerald-800">
-              Auto-assigned <strong>{bookedInfo.instructor}</strong> with{" "}
-              <strong>{bookedInfo.vehicle}</strong>.
+              Instructor: <strong>{bookedInfo.instructor}</strong> · Vehicle:{" "}
+              <strong>{bookedInfo.vehicle}</strong>
+              {bookedInfo.isExtra ? " (Extra paid lesson)" : ""}
             </p>
           </div>
         </div>
       )}
 
-      {/* Controls Card: Day Strip + Filters */}
-      <div className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      {/* Step 1: Lesson Type & Date Selector */}
+      <div className="space-y-5 rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100 p-1">
             {PRESETS.map((p) => (
@@ -181,6 +347,7 @@ export function SlotCalendar() {
                   setPresetId(p.id);
                   setSelectedStart(null);
                   setBookedInfo(null);
+                  setLocalError(null);
                 }}
                 className={cn(
                   "fg-press rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
@@ -195,33 +362,34 @@ export function SlotCalendar() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setFemaleOnly((v) => !v);
-                setSelectedStart(null);
-              }}
-              aria-pressed={femaleOnly}
-              className={cn(
-                "fg-press inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors",
-                femaleOnly
-                  ? "border-zinc-950 bg-zinc-950 text-white"
-                  : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
-              )}
-            >
-              <UserCheck className="h-3.5 w-3.5" />
-              Woman instructor
-            </button>
+            {learnerCtx && (
+              <span
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-semibold tabular-nums",
+                  isExtraLesson
+                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                )}
+              >
+                {isExtraLesson
+                  ? `Extra lesson: ₹${learnerCtx.extra_lesson_fee_inr}`
+                  : `${learnerCtx.lessons_remaining} lesson(s) left`}
+              </span>
+            )}
 
             <input
               type="date"
               value={date}
               min={weekDays[0]}
+              max={maxDate}
               onChange={(e) => {
+                if (!e.target.value) return;
                 setDate(e.target.value);
                 setSelectedStart(null);
+                setBookedInfo(null);
+                setLocalError(null);
               }}
-              aria-label="Pick date"
+              aria-label="Pick lesson date"
               className="h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-medium text-zinc-900 focus:border-zinc-950 focus:outline-none"
             />
           </div>
@@ -240,6 +408,7 @@ export function SlotCalendar() {
                   setDate(dStr);
                   setSelectedStart(null);
                   setBookedInfo(null);
+                  setLocalError(null);
                 }}
                 className={cn(
                   "fg-press flex flex-col items-center rounded-xl border py-2.5 text-center transition-colors",
@@ -248,7 +417,12 @@ export function SlotCalendar() {
                     : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 hover:bg-white"
                 )}
               >
-                <span className={cn("text-[10px] font-semibold uppercase tracking-wide", active ? "text-zinc-300" : "text-zinc-500")}>
+                <span
+                  className={cn(
+                    "text-[10px] font-semibold uppercase tracking-wide",
+                    active ? "text-zinc-300" : "text-zinc-500"
+                  )}
+                >
                   {idx === 0 ? "Today" : p.weekday}
                 </span>
                 <span className="mt-0.5 text-lg font-bold tabular-nums leading-none">{p.day}</span>
@@ -261,7 +435,162 @@ export function SlotCalendar() {
         </div>
       </div>
 
-      {/* Main Split: Slot Calendar Grid + Smart Assignment Panel */}
+      {/* Step 2: Direct Instructor Selection */}
+      <section className="space-y-3 rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-zinc-950">
+              <Users className="h-4 w-4 text-zinc-700" />
+              Choose Instructor
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Filter for woman instructors or pick a specific instructor to see only their open times.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setFemaleOnly(false);
+                setSelectedInstructorFilter("");
+                setSelectedStart(null);
+              }}
+              aria-pressed={!effectiveFemaleOnly}
+              className={cn(
+                "fg-press rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+                !effectiveFemaleOnly ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
+              )}
+            >
+              All Instructors
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFemaleOnly(true);
+                setSelectedStart(null);
+              }}
+              aria-pressed={effectiveFemaleOnly}
+              className={cn(
+                "fg-press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+                effectiveFemaleOnly ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
+              )}
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              Woman Instructors
+            </button>
+          </div>
+        </div>
+
+        {!slotsQuery.isLoading && eligibleInstructorCount === 0 ? (
+          <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
+            {effectiveFemaleOnly
+              ? `No woman instructors are available for ${preset.kind.toLowerCase()} lessons right now. Switch to "All Instructors" or try the other lesson type.`
+              : `No instructors are currently available for ${preset.kind.toLowerCase()} lessons.`}
+          </div>
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedInstructorFilter("");
+                setSelectedStart(null);
+              }}
+              className={cn(
+                "fg-press flex flex-col items-start rounded-xl border p-3 text-left transition-colors",
+                selectedInstructorFilter === ""
+                  ? "border-zinc-950 bg-zinc-950 text-white shadow-sm"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-900 hover:border-zinc-500 hover:bg-white"
+              )}
+            >
+              <span className="text-xs font-bold">Any available instructor</span>
+              <span
+                className={cn(
+                  "mt-1 text-[11px]",
+                  selectedInstructorFilter === "" ? "text-zinc-300" : "text-zinc-500"
+                )}
+              >
+                {effectiveFemaleOnly ? "Woman instructors only · " : ""}
+                Choose when picking slot
+              </span>
+            </button>
+
+            {instructors.map((inst) => {
+              const selected = selectedInstructorFilter === inst.id;
+              return (
+                <button
+                  key={inst.id}
+                  type="button"
+                  disabled={!inst.eligible}
+                  onClick={() => {
+                    setSelectedInstructorFilter(inst.id);
+                    setSelectedStart(null);
+                  }}
+                  className={cn(
+                    "fg-press flex flex-col items-start rounded-xl border p-3 text-left transition-colors",
+                    !inst.eligible && "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-400",
+                    inst.eligible &&
+                      !selected &&
+                      "border-zinc-200 bg-white text-zinc-950 hover:border-zinc-950",
+                    selected && "border-zinc-950 bg-zinc-950 text-white shadow-sm"
+                  )}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold">{inst.full_name}</span>
+                    {inst.gender === "FEMALE" && (
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase",
+                          selected
+                            ? "bg-white/20 text-white"
+                            : "border border-zinc-200 bg-zinc-100 text-zinc-700"
+                        )}
+                      >
+                        Woman
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={cn(
+                      "mt-1 text-[11px]",
+                      !inst.eligible
+                        ? "text-zinc-400"
+                        : selected
+                          ? "text-zinc-300"
+                          : "text-zinc-500"
+                    )}
+                  >
+                    {inst.shift_label} ·{" "}
+                    {[inst.can_teach_car && "Car", inst.can_teach_scooter && "Scooter"]
+                      .filter(Boolean)
+                      .join(" & ")}
+                  </span>
+                  <span
+                    className={cn(
+                      "mt-1 text-[10px] font-semibold tabular-nums",
+                      !inst.eligible
+                        ? "text-amber-700"
+                        : selected
+                          ? "text-emerald-300"
+                          : inst.open_slots_count > 0
+                            ? "text-emerald-700"
+                            : "text-zinc-400"
+                    )}
+                  >
+                    {inst.disabled_reason
+                      ? inst.disabled_reason
+                      : inst.open_slots_count > 0
+                        ? `${inst.open_slots_count} open slot(s)`
+                        : "Fully booked today"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Step 3: Time Slot Grid + Confirmation Panel */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-8">
           <div className="flex items-center justify-between text-xs text-zinc-500">
@@ -274,7 +603,7 @@ export function SlotCalendar() {
                 <span className="h-2 w-2 rounded-full bg-emerald-500" /> Available
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-zinc-300" /> Full / Past
+                <span className="h-2 w-2 rounded-full bg-zinc-300" /> Unavailable
               </span>
             </span>
           </div>
@@ -290,7 +619,11 @@ export function SlotCalendar() {
           {slotsQuery.isError && (
             <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{slotsQuery.error instanceof Error ? slotsQuery.error.message : "Could not load slots."}</span>
+              <span>
+                {slotsQuery.error instanceof Error
+                  ? slotsQuery.error.message
+                  : "Could not load available slots."}
+              </span>
             </div>
           )}
 
@@ -314,12 +647,16 @@ export function SlotCalendar() {
                         onClick={() => {
                           setSelectedStart(slot.start_time);
                           setBookedInfo(null);
+                          setLocalError(null);
                           bookMutation.reset();
                         }}
                         className={cn(
                           "fg-press flex flex-col items-start rounded-xl border p-3 text-left transition-colors",
-                          !slot.available && "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-400",
-                          slot.available && !isSelected && "border-zinc-200 bg-white text-zinc-950 hover:border-zinc-950",
+                          !slot.available &&
+                            "cursor-not-allowed border-zinc-200/70 bg-zinc-50 text-zinc-400",
+                          slot.available &&
+                            !isSelected &&
+                            "border-zinc-300/90 bg-white text-zinc-950 hover:border-zinc-950",
                           isSelected && "border-zinc-950 bg-zinc-950 text-white shadow-sm"
                         )}
                       >
@@ -328,17 +665,17 @@ export function SlotCalendar() {
                           className={cn(
                             "mt-1 text-[11px] font-medium tabular-nums",
                             !slot.available
-                              ? "text-zinc-400"
+                              ? slot.learner_conflict
+                                ? "text-amber-700"
+                                : "text-zinc-400"
                               : isSelected
                                 ? "text-zinc-300"
                                 : "text-emerald-700"
                           )}
                         >
-                          {slot.is_past
-                            ? "Past"
-                            : slot.available
-                              ? `${slot.available_capacity} open`
-                              : "Full"}
+                          {slot.available
+                            ? `${slot.free_instructors.length} instructor(s)`
+                            : reasonLabel(slot.unavailable_reason)}
                         </span>
                       </button>
                     );
@@ -348,22 +685,22 @@ export function SlotCalendar() {
             ))}
         </div>
 
-        {/* Sticky Smart Assignment Recommendation Card */}
+        {/* Sticky Booking Confirmation Panel */}
         <aside className="lg:col-span-4">
-          <div className="sticky top-20 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <div className="sticky top-20 rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-zinc-950" />
-              <h3 className="text-sm font-bold text-zinc-950">Smart Assignment</h3>
+              <User className="h-4 w-4 text-zinc-950" />
+              <h3 className="text-sm font-bold text-zinc-950">Confirm Booking</h3>
             </div>
 
             {!selectedSlot ? (
               <div className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-6 text-center text-sm text-zinc-500">
-                Select any available time slot to see the best matched instructor &amp; vehicle.
+                Select any available time slot to pick your instructor and vehicle.
               </div>
             ) : (
               <div className="space-y-4">
                 <div className="rounded-xl border border-zinc-950 bg-zinc-950 p-4 text-white">
-                  <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                     Selected Slot
                   </p>
                   <p className="mt-1 flex items-center gap-2 text-lg font-bold tabular-nums">
@@ -375,50 +712,65 @@ export function SlotCalendar() {
                   </p>
                 </div>
 
-                {selectedSlot.recommended && (
-                  <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm">
-                    <div className="flex items-start gap-2.5">
-                      <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-zinc-700" />
-                      <div>
-                        <p className="text-[11px] font-medium uppercase text-zinc-500">Instructor</p>
-                        <p className="font-semibold text-zinc-950">
-                          {selectedSlot.recommended.instructor.full_name}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2.5">
-                      <Car className="mt-0.5 h-4 w-4 shrink-0 text-zinc-700" />
-                      <div>
-                        <p className="text-[11px] font-medium uppercase text-zinc-500">Vehicle</p>
-                        <p className="font-semibold text-zinc-950">
-                          {selectedSlot.recommended.vehicle.code} ·{" "}
-                          {selectedSlot.recommended.vehicle.model_name}
-                        </p>
-                      </div>
-                    </div>
+                {/* Explicit Instructor Selector */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="book-instructor"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700"
+                  >
+                    <UserCheck className="h-3.5 w-3.5 text-zinc-500" />
+                    Instructor
+                  </label>
+                  <select
+                    id="book-instructor"
+                    value={chosenInstructorId}
+                    onChange={(e) => setChosenInstructorId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-950 focus:border-zinc-950 focus:outline-none"
+                  >
+                    {selectedSlot.free_instructors.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.full_name}
+                        {inst.gender === "FEMALE" ? " (Woman)" : ""} · {inst.shift_label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                    {selectedSlot.recommended.reasons.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 border-t border-zinc-200 pt-2.5">
-                        {selectedSlot.recommended.reasons.map((r) => (
-                          <span
-                            key={r}
-                            className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800"
-                          >
-                            {r}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                {/* Explicit Vehicle Selector */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="book-vehicle"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700"
+                  >
+                    <Car className="h-3.5 w-3.5 text-zinc-500" />
+                    Vehicle
+                  </label>
+                  <select
+                    id="book-vehicle"
+                    value={chosenVehicleId}
+                    onChange={(e) => setChosenVehicleId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-950 focus:border-zinc-950 focus:outline-none"
+                  >
+                    {selectedSlot.free_vehicles.map((veh) => (
+                      <option key={veh.id} value={veh.id}>
+                        {veh.code} · {veh.model_name}
+                        {veh.is_primary ? " (Your usual car)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                <div className="space-y-2">
+                {/* Home Pick-up Option */}
+                <div className="space-y-2 border-t border-zinc-200 pt-3">
                   <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
                     <input
                       type="checkbox"
                       checked={pickupRequired}
-                      onChange={(e) => setPickupRequired(e.target.checked)}
-                      className="rounded border-zinc-300"
+                      onChange={(e) => {
+                        setPickupRequired(e.target.checked);
+                        setLocalError(null);
+                      }}
+                      className="rounded border-zinc-300 accent-zinc-950"
                     />
                     <MapPin className="h-3.5 w-3.5 text-zinc-500" />
                     Request home pick-up
@@ -427,24 +779,37 @@ export function SlotCalendar() {
                     <input
                       type="text"
                       value={pickupAddress}
-                      onChange={(e) => setPickupAddress(e.target.value)}
-                      placeholder="Leave blank to use saved pickup address"
+                      onChange={(e) => {
+                        setPickupAddress(e.target.value);
+                        setLocalError(null);
+                      }}
+                      placeholder="Enter your pick-up address"
                       className="h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none"
                     />
                   )}
                 </div>
 
-                {bookMutation.isError && (
-                  <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{bookMutation.error.message}</span>
+                {isExtraLesson && learnerCtx && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Your regular course quota is 0. This lesson will be recorded as an extra paid
+                    lesson (₹{learnerCtx.extra_lesson_fee_inr}).
+                  </div>
+                )}
+
+                {(localError || bookMutation.isError) && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{localError ?? bookMutation.error?.message}</span>
                   </div>
                 )}
 
                 <button
                   type="button"
                   disabled={bookMutation.isPending}
-                  onClick={() => bookMutation.mutate(selectedSlot)}
+                  onClick={handleConfirm}
                   className="fg-press h-11 w-full rounded-lg bg-zinc-950 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                 >
                   {bookMutation.isPending ? "Booking..." : "Confirm & Book Lesson"}

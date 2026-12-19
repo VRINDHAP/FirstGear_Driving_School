@@ -641,3 +641,34 @@ export interface CreateTeamMemberResponse {
     hourly_rate: number;
   };
 }
+
+export interface PendingTeamInvite {
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  role: "INSTRUCTOR" | "STAFF";
+  shift: "MORNING" | "EVENING" | "FULL_DAY";
+  can_teach_car: boolean;
+  can_teach_scooter: boolean;
+  hourly_rate: number;
+  created_at: string;
+}
+
+export interface CreateTeamInvitePayload {
+  role: "INSTRUCTOR" | "STAFF";
+  email?: string;
+  full_name?: string;
+  shift: "MORNING" | "EVENING" | "FULL_DAY";
+  can_teach_car: boolean;
+  can_teach_scooter: boolean;
+  hourly_rate: number;
+  expires_in_hours: number;
+}
+
+export interface CreateTeamInviteResponse {
+  invite: PendingTeamInvite;
+  token: string;
+  invite_url: string;
+  expires_at: string;
+}

@@ -3,6 +3,12 @@ import { z } from "zod";
 import { AppError, sendSuccess } from "../../utils/response.js";
 import { buildAdminReportPdfBuffer } from "../../utils/reportPdf.js";
 import {
+  createTeamInvite,
+  listPendingInvites,
+  regenerateTeamInvite,
+  revokeTeamInvite,
+} from "../invites/invites.service.js";
+import {
   addVehicleLog,
   createAdminLesson,
   createInvoice,
@@ -642,6 +648,76 @@ export async function createTeamMember(req, res, next) {
     }
     const data = await createStaffOrInstructorUser(parsed.data);
     return sendSuccess(res, data, `${parsed.data.role} account created`, 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+const createInviteSchema = z.object({
+  role: z.enum(["INSTRUCTOR", "STAFF"]),
+  email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
+  full_name: z.string().trim().max(150).optional().or(z.literal("")),
+  shift: z.enum(["MORNING", "EVENING", "FULL_DAY"]).default("MORNING"),
+  can_teach_car: z.boolean().default(true),
+  can_teach_scooter: z.boolean().default(false),
+  hourly_rate: z.coerce.number().min(0).max(10000).default(300),
+  expires_in_hours: z.coerce.number().int().min(1).max(168).default(72),
+});
+
+export async function invitesList(req, res, next) {
+  try {
+    const data = await listPendingInvites();
+    return sendSuccess(res, { invites: data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function createInvite(req, res, next) {
+  try {
+    const parsed = createInviteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        parsed.error.issues[0]?.message || "Invalid invite payload",
+        "VALIDATION_ERROR"
+      );
+    }
+    const data = await createTeamInvite({
+      ...parsed.data,
+      frontendOrigin: req.headers.origin,
+    });
+    return sendSuccess(res, data, "One-time invite link generated", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function regenerateInvite(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.userId);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid invite user ID", "VALIDATION_ERROR");
+    }
+    const expiresInHours = Number(req.body?.expires_in_hours) || 72;
+    const data = await regenerateTeamInvite(parsedId.data, {
+      expires_in_hours: expiresInHours,
+      frontendOrigin: req.headers.origin,
+    });
+    return sendSuccess(res, data, "New one-time invite link generated");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function revokeInvite(req, res, next) {
+  try {
+    const parsedId = uuidParamSchema.safeParse(req.params.userId);
+    if (!parsedId.success) {
+      throw new AppError(400, "Invalid invite user ID", "VALIDATION_ERROR");
+    }
+    const data = await revokeTeamInvite(parsedId.data);
+    return sendSuccess(res, data, "Invite link revoked");
   } catch (err) {
     return next(err);
   }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { loginUser, refreshAccessToken, registerUser } from "./auth.service.js";
+import { acceptInviteToken, inspectInviteToken } from "../invites/invites.service.js";
 import { AppError, sendSuccess } from "../../utils/response.js";
 
 // Accept either `identifier` (email or phone) or legacy `email` field.
@@ -86,4 +87,44 @@ export async function refresh(req, res, next) {
 
 export function me(req, res) {
   return sendSuccess(res, req.user);
+}
+
+const acceptInviteSchema = z
+  .object({
+    full_name: z.string().trim().min(2, "Full name must be at least 2 characters").max(150),
+    email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
+    phone: z.string().trim().min(10, "Enter a valid phone number").max(20),
+    gender: z.enum(["MALE", "FEMALE", "OTHER"]).default("OTHER"),
+    password: z.string().min(6, "Password must be at least 6 characters"),
+    confirm_password: z.string().min(6, "Please confirm your password"),
+  })
+  .refine((data) => data.password === data.confirm_password, {
+    message: "Passwords do not match",
+    path: ["confirm_password"],
+  });
+
+export async function getInvite(req, res, next) {
+  try {
+    const data = await inspectInviteToken(req.params.token);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function acceptInvite(req, res, next) {
+  try {
+    const parsed = acceptInviteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        parsed.error.issues[0]?.message || "Invalid onboarding details",
+        "VALIDATION_ERROR"
+      );
+    }
+    const data = await acceptInviteToken(req.params.token, parsed.data);
+    return sendSuccess(res, data, "Account activated successfully", 201);
+  } catch (err) {
+    return next(err);
+  }
 }

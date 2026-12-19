@@ -15,8 +15,11 @@ import type {
   AdminVehiclesResponse,
   CreateInvoicePayload,
   CreateLessonPayload,
+  CreateTeamInvitePayload,
+  CreateTeamInviteResponse,
   CreateTeamMemberPayload,
   CreateTeamMemberResponse,
+  PendingTeamInvite,
   CreateVehicleLogPayload,
   DashboardPeriod,
   EnquirySource,
@@ -203,5 +206,28 @@ export const adminApi = {
     apiRequest<CreateTeamMemberResponse>("/admin/users", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  listTeamInvites: () =>
+    apiRequest<{ invites: PendingTeamInvite[] }>("/admin/invites"),
+
+  createTeamInvite: (payload: CreateTeamInvitePayload) =>
+    apiRequest<CreateTeamInviteResponse>("/admin/invites", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  regenerateTeamInvite: (userId: string, expiresInHours = 72) =>
+    apiRequest<{ user_id: string; role: string; token: string; invite_url: string; expires_at: string }>(
+      `/admin/invites/${userId}/regenerate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ expires_in_hours: expiresInHours }),
+      }
+    ),
+
+  revokeTeamInvite: (userId: string) =>
+    apiRequest<{ revoked: boolean; user_id: string }>(`/admin/invites/${userId}`, {
+      method: "DELETE",
     }),
 };

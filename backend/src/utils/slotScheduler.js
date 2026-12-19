@@ -1,21 +1,23 @@
 /**
- * FirstGear Driving School — Constraint-Based Slot Scheduling & Assignment Algorithm
+ * FirstGear Driving School — Direct Lesson Slot Scheduler & Availability Engine
  *
  * Operating Hours: 06:00 – 20:00 IST (Asia/Kolkata, UTC+05:30).
  *
- * Hard Constraints (MUST satisfy):
- *  1. Instructor is not on leave.
- *  2. Instructor is qualified for the vehicle kind (can_teach_car / can_teach_scooter).
- *  3. Instructor's shift covers the entire slot (MORNING: 06–13, EVENING: 13–20, FULL_DAY: 06–20).
- *  4. If femaleOnly is requested, instructor.gender === "FEMALE".
- *  5. Vehicle matches vehicleKind and has status === "AVAILABLE" (not MAINTENANCE/BREAKDOWN).
- *  6. Neither instructor nor vehicle has an overlapping active lesson (SCHEDULED / IN_PROGRESS).
+ * No opaque "smart assessment" — learners explicitly choose:
+ *   - All eligible instructors OR Woman instructors only
+ *   - Any available instructor OR a specific instructor
+ *   - Any available matching vehicle OR a specific vehicle
  *
- * Soft Scoring (picks the BEST valid pair automatically):
- *  +40  Vehicle equals learner's primary practice car (RTO test-day consistency)
- *  +30  Instructor taught this learner most recently (continuity of skill progress)
- *   -5  Per lesson already assigned to that instructor on that day (workload balancing)
- *   -3  Per lesson already assigned to that vehicle on that day (fleet wear balancing)
+ * Hard Constraints & Edge Cases Handled:
+ *  1. Excludes inactive/pending-invite accounts (`user.is_active === false`) and office staff (`staff_kind !== "INSTRUCTOR"`).
+ *  2. Marks instructors on leave (`is_on_leave`) as unavailable (never silently assigns them).
+ *  3. Enforces vehicle capability (`can_teach_car` / `can_teach_scooter`).
+ *  4. Enforces instructor shift windows (MORNING: 06–13, EVENING: 13–20, FULL_DAY: 06–20)
+ *     and distinguishes "OFF_SHIFT" from "FULL" / "BOOKED".
+ *  5. Enforces `femaleOnly` strictly — never falls back to a male instructor.
+ *  6. Enforces vehicle kind match & `status === "AVAILABLE"` (never assigns MAINTENANCE/BREAKDOWN).
+ *  7. Prevents overlapping lessons for instructor, vehicle, AND the learner themselves.
+ *  8. Marks past slots (starting <= now) as "PAST".
  */
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -23,29 +25,35 @@ const MIN_MS = 60 * 1000;
 const OPEN_HOUR_IST = 6;
 const CLOSE_HOUR_IST = 20;
 
-const SHIFT_WINDOWS = {
+export const SHIFT_WINDOWS = {
   MORNING: [6 * 60, 13 * 60],
   EVENING: [13 * 60, 20 * 60],
   FULL_DAY: [6 * 60, 20 * 60],
 };
 
-function overlaps(startA, endA, startB, endB) {
+export function overlaps(startA, endA, startB, endB) {
   return startA < endB && endA > startB;
 }
 
-function istMinutesToUtcDate(dateStr, totalMinutes) {
+export function istMinutesToUtcDate(dateStr, totalMinutes) {
   const [y, m, d] = dateStr.split("-").map(Number);
   const hour = Math.floor(totalMinutes / 60);
   const minute = totalMinutes % 60;
   return new Date(Date.UTC(y, m - 1, d, hour, minute) - IST_OFFSET_MS);
 }
 
-function formatIstLabel(totalMinutes) {
+export function formatIstLabel(totalMinutes) {
   const h24 = Math.floor(totalMinutes / 60);
   const mm = String(totalMinutes % 60).padStart(2, "0");
   const suffix = h24 >= 12 ? "PM" : "AM";
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return `${h12}:${mm} ${suffix}`;
+}
+
+export function formatShiftLabel(shift) {
+  if (shift === "MORNING") return "6 AM – 1 PM";
+  if (shift === "EVENING") return "1 PM – 8 PM";
+  return "6 AM – 8 PM";
 }
 
 function periodBucket(startMinutes) {
@@ -54,20 +62,28 @@ function periodBucket(startMinutes) {
   return "EVENING";
 }
 
+export function isActiveTeachingInstructor(inst) {
+  if (!inst) return false;
+  if (inst.staff_kind && inst.staff_kind !== "INSTRUCTOR") return false;
+  if (inst.user && inst.user.is_active === false) return false;
+  return true;
+}
+
 /**
- * Pure function that computes all candidate slots for one IST calendar day and ranks
- * valid (instructor, vehicle) pairs using the weighted scoring model.
+ * Computes candidate slots and returns every free instructor & vehicle per slot,
+ * plus exact `unavailable_reason` values for clear UI feedback.
  */
 export function computeDailySlots({
   dateStr,
   vehicleKind = "CAR",
   durationMins = 45,
   femaleOnly = false,
+  instructorId = null,
+  learnerId = null,
   instructors = [],
   vehicles = [],
   existingLessons = [],
   primaryVehicleId = null,
-  preferredInstructorId = null,
   now = new Date(),
 }) {
   const activeLessons = existingLessons
@@ -78,28 +94,60 @@ export function computeDailySlots({
       endMs: new Date(l.end_time).getTime(),
     }));
 
-  // Pre-compute daily load counts for balancing.
-  const instructorLoad = new Map();
-  const vehicleLoad = new Map();
-  for (const l of activeLessons) {
-    instructorLoad.set(l.instructor_id, (instructorLoad.get(l.instructor_id) || 0) + 1);
-    vehicleLoad.set(l.vehicle_id, (vehicleLoad.get(l.vehicle_id) || 0) + 1);
-  }
+  // Only real, active teaching instructors
+  const teachingInstructors = instructors.filter(isActiveTeachingInstructor);
 
-  // Filter static eligibility once.
-  const eligibleInstructors = instructors.filter((inst) => {
+  // Determine the eligible instructor pool based on filters
+  const eligibleInstructors = teachingInstructors.filter((inst) => {
     if (inst.is_on_leave) return false;
     if (vehicleKind === "CAR" && !inst.can_teach_car) return false;
     if (vehicleKind === "SCOOTER" && !inst.can_teach_scooter) return false;
     if (femaleOnly && inst.user?.gender !== "FEMALE") return false;
+    if (instructorId && inst.id !== instructorId) return false;
     return true;
   });
 
-  const eligibleVehicles = vehicles.filter(
-    (v) => v.vehicle_kind === vehicleKind && v.status === "AVAILABLE"
-  );
+  const eligibleVehicles = vehicles
+    .filter((v) => v.vehicle_kind === vehicleKind && v.status === "AVAILABLE")
+    .sort((a, b) => {
+      if (primaryVehicleId && a.id === primaryVehicleId) return -1;
+      if (primaryVehicleId && b.id === primaryVehicleId) return 1;
+      return String(a.code || "").localeCompare(String(b.code || ""));
+    });
 
-  // Step size equals lesson duration (30m scooter, 45m car, 60m refresher).
+  // Build instructor directory for the learner's picker UI (includes why an instructor might be unavailable).
+  const instructorDirectory = teachingInstructors
+    .filter((inst) => !femaleOnly || inst.user?.gender === "FEMALE")
+    .map((inst) => {
+      const teachesKind =
+        vehicleKind === "CAR" ? Boolean(inst.can_teach_car) : Boolean(inst.can_teach_scooter);
+      let disabled_reason = null;
+      if (inst.is_on_leave) disabled_reason = "On leave";
+      else if (!teachesKind) disabled_reason = vehicleKind === "CAR" ? "Scooter only" : "Car only";
+
+      return {
+        id: inst.id,
+        full_name: inst.user?.full_name || "Instructor",
+        gender: inst.user?.gender || "OTHER",
+        shift: inst.shift,
+        shift_label: formatShiftLabel(inst.shift),
+        can_teach_car: Boolean(inst.can_teach_car),
+        can_teach_scooter: Boolean(inst.can_teach_scooter),
+        is_on_leave: Boolean(inst.is_on_leave),
+        eligible: disabled_reason === null,
+        disabled_reason,
+        open_slots_count: 0, // filled below
+      };
+    })
+    .sort((a, b) => {
+      if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+      if (a.gender === "FEMALE" && b.gender !== "FEMALE") return -1;
+      if (b.gender === "FEMALE" && a.gender !== "FEMALE") return 1;
+      return a.full_name.localeCompare(b.full_name);
+    });
+
+  const openSlotsByInstructor = new Map();
+
   const slots = [];
   const startOpen = OPEN_HOUR_IST * 60;
   const closeLimit = CLOSE_HOUR_IST * 60;
@@ -111,59 +159,56 @@ export function computeDailySlots({
     const startMs = startDate.getTime();
     const endMs = endDate.getTime();
 
-    const isPast = endMs <= now.getTime();
-
-    // Find free instructors whose shift covers [startMin, endMin].
-    const freeInstructors = eligibleInstructors.filter((inst) => {
-      const [shiftStart, shiftEnd] = SHIFT_WINDOWS[inst.shift] || SHIFT_WINDOWS.FULL_DAY;
-      if (startMin < shiftStart || endMin > shiftEnd) return false;
-      return !activeLessons.some(
-        (l) => l.instructor_id === inst.id && overlaps(startMs, endMs, l.startMs, l.endMs)
-      );
-    });
-
-    // Find free vehicles with no overlap.
-    const freeVehicles = eligibleVehicles.filter(
-      (v) => !activeLessons.some((l) => l.vehicle_id === v.id && overlaps(startMs, endMs, l.startMs, l.endMs))
+    const isPast = startMs <= now.getTime();
+    const learnerConflict = Boolean(
+      learnerId &&
+        activeLessons.some(
+          (l) => l.learner_id === learnerId && overlaps(startMs, endMs, l.startMs, l.endMs)
+        )
     );
 
-    // Choose optimal (instructor, vehicle) pair by weighted score.
-    let bestInstructor = null;
-    let bestVehicle = null;
-    let bestScore = -Infinity;
-    let bestReasons = [];
+    const onShiftInstructors = eligibleInstructors.filter((inst) => {
+      const [shiftStart, shiftEnd] = SHIFT_WINDOWS[inst.shift] || SHIFT_WINDOWS.FULL_DAY;
+      return startMin >= shiftStart && endMin <= shiftEnd;
+    });
 
-    if (!isPast && freeInstructors.length > 0 && freeVehicles.length > 0) {
+    const freeInstructors = onShiftInstructors.filter(
+      (inst) =>
+        !activeLessons.some(
+          (l) => l.instructor_id === inst.id && overlaps(startMs, endMs, l.startMs, l.endMs)
+        )
+    );
+
+    const freeVehicles = eligibleVehicles.filter(
+      (v) =>
+        !activeLessons.some(
+          (l) => l.vehicle_id === v.id && overlaps(startMs, endMs, l.startMs, l.endMs)
+        )
+    );
+
+    // Track per-instructor open slot counts (for the picker cards) ignoring `instructorId` filter if not set.
+    if (!isPast && freeVehicles.length > 0) {
       for (const inst of freeInstructors) {
-        const iLoad = instructorLoad.get(inst.id) || 0;
-        let iScore = -5 * iLoad;
-        const iReasons = [];
-        if (preferredInstructorId && inst.id === preferredInstructorId) {
-          iScore += 30;
-          iReasons.push("Same instructor");
-        }
-        if (iLoad === 0) iReasons.push("Light schedule");
-
-        for (const veh of freeVehicles) {
-          const vLoad = vehicleLoad.get(veh.id) || 0;
-          let score = iScore - 3 * vLoad;
-          const reasons = [...iReasons];
-          if (primaryVehicleId && veh.id === primaryVehicleId) {
-            score += 40;
-            reasons.push("Same practice car");
-          }
-
-          if (score > bestScore) {
-            bestScore = score;
-            bestInstructor = inst;
-            bestVehicle = veh;
-            bestReasons = reasons;
-          }
-        }
+        openSlotsByInstructor.set(inst.id, (openSlotsByInstructor.get(inst.id) || 0) + 1);
       }
     }
 
-    const availableCount = isPast ? 0 : Math.min(freeInstructors.length, freeVehicles.length);
+    let unavailableReason = null;
+    if (isPast) {
+      unavailableReason = "PAST";
+    } else if (learnerConflict) {
+      unavailableReason = "LEARNER_CONFLICT";
+    } else if (eligibleInstructors.length === 0) {
+      unavailableReason = femaleOnly ? "NO_FEMALE_INSTRUCTOR" : "NO_INSTRUCTOR";
+    } else if (onShiftInstructors.length === 0) {
+      unavailableReason = "OFF_SHIFT";
+    } else if (freeInstructors.length === 0) {
+      unavailableReason = instructorId ? "INSTRUCTOR_BUSY" : "FULL";
+    } else if (freeVehicles.length === 0) {
+      unavailableReason = "NO_VEHICLE";
+    }
+
+    const available = unavailableReason === null;
 
     slots.push({
       start_time: startDate.toISOString(),
@@ -173,30 +218,37 @@ export function computeDailySlots({
       period: periodBucket(startMin),
       duration_mins: durationMins,
       is_past: isPast,
-      available: availableCount > 0,
-      available_capacity: availableCount,
-      free_instructors_count: isPast ? 0 : freeInstructors.length,
-      free_vehicles_count: isPast ? 0 : freeVehicles.length,
-      recommended: bestInstructor && bestVehicle
-        ? {
-            score: bestScore,
-            reasons: bestReasons,
-            instructor: {
-              id: bestInstructor.id,
-              full_name: bestInstructor.user?.full_name || "Instructor",
-              gender: bestInstructor.user?.gender || "OTHER",
-              shift: bestInstructor.shift,
-            },
-            vehicle: {
-              id: bestVehicle.id,
-              code: bestVehicle.code,
-              model_name: bestVehicle.model_name,
-              registration_no: bestVehicle.registration_no,
-            },
-          }
-        : null,
+      learner_conflict: learnerConflict,
+      available,
+      unavailable_reason: unavailableReason,
+      available_capacity: available ? Math.min(freeInstructors.length, freeVehicles.length) : 0,
+      free_instructors: available
+        ? freeInstructors.map((inst) => ({
+            id: inst.id,
+            full_name: inst.user?.full_name || "Instructor",
+            gender: inst.user?.gender || "OTHER",
+            shift: inst.shift,
+            shift_label: formatShiftLabel(inst.shift),
+          }))
+        : [],
+      free_vehicles: available
+        ? freeVehicles.map((v) => ({
+            id: v.id,
+            code: v.code,
+            model_name: v.model_name,
+            registration_no: v.registration_no,
+            is_primary: Boolean(primaryVehicleId && v.id === primaryVehicleId),
+          }))
+        : [],
     });
   }
 
-  return slots;
+  for (const inst of instructorDirectory) {
+    inst.open_slots_count = openSlotsByInstructor.get(inst.id) || 0;
+  }
+
+  return {
+    slots,
+    instructors: instructorDirectory,
+  };
 }

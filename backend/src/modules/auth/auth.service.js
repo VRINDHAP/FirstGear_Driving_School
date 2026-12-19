@@ -20,7 +20,7 @@ export function normalizePhone(phone) {
   return cleaned;
 }
 
-function buildAuthPayload(user) {
+export function buildAuthPayload(user) {
   const { password_hash: _hidden, ...publicUser } = user;
   return {
     access_token: createAccessToken(user.id, user.role),
@@ -49,6 +49,13 @@ export async function loginUser({ identifier, password }) {
   }
   if (!user) {
     throw new AppError(401, "Invalid email/phone or password", "INVALID_CREDENTIALS");
+  }
+  if (!user.password_hash || user.password_hash.startsWith("INVITE_PENDING:")) {
+    throw new AppError(
+      403,
+      "This account has not been activated yet. Please open your one-time invite link to finish setup.",
+      "INVITE_PENDING"
+    );
   }
 
   const isMatch = await bcrypt.compare(password, user.password_hash);

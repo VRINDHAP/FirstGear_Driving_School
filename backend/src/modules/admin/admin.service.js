@@ -794,7 +794,7 @@ export async function getAdminTimetable({
     lessonsQuery,
     supabase
       .from("instructors")
-      .select("id, shift, can_teach_car, can_teach_scooter, is_on_leave, leave_note, user:users(full_name, phone)")
+      .select("id, shift, can_teach_car, can_teach_scooter, is_on_leave, leave_note, user:users(full_name, phone, is_active)")
       .eq("staff_kind", "INSTRUCTOR")
       .order("shift", { ascending: true }),
     supabase
@@ -830,7 +830,9 @@ export async function getAdminTimetable({
     pickup_required: l.pickup_required,
   }));
 
-  const instructors = (instructorsRes.data || []).map((i) => ({
+  const instructors = (instructorsRes.data || [])
+    .filter((i) => i.user?.is_active !== false)
+    .map((i) => ({
     id: i.id,
     full_name: i.user?.full_name || "Instructor",
     phone: i.user?.phone || null,
@@ -1620,7 +1622,7 @@ export async function generatePayrollForMonth(month = getCurrentIstMonth()) {
   const [instRes, lessonsRes, existingRes] = await Promise.all([
     supabase
       .from("instructors")
-      .select("id, user_id, hourly_rate, user:users(full_name)")
+      .select("id, user_id, hourly_rate, user:users(full_name, is_active)")
       .eq("staff_kind", "INSTRUCTOR"),
     supabase
       .from("lessons")
@@ -1656,6 +1658,7 @@ export async function generatePayrollForMonth(month = getCurrentIstMonth()) {
   const rowsToUpsert = [];
 
   for (const inst of instRes.data || []) {
+    if (inst.user?.is_active === false) continue;
     const existing = existingByInstructor.get(inst.id);
     if (existing && existing.status === "PAID") {
       skippedPaid += 1;

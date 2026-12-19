@@ -7,6 +7,7 @@ import {
   addLesson,
   addPayment,
   addVehicle,
+  createInvite,
   createTeamMember,
   createVehicleLog,
   dashboard,
@@ -18,6 +19,7 @@ import {
   expiringLicences,
   fineTrace,
   generatePayroll,
+  invitesList,
   invoicesList,
   learnerDetail,
   learnersList,
@@ -26,8 +28,10 @@ import {
   payrollList,
   reassignLesson,
   reassignVehicleBreakdown,
+  regenerateInvite,
   reportsPdf,
   reportsSummary,
+  revokeInvite,
   timetable,
   updateInstructorLeave,
   updateLearnerKyc,
@@ -66,3 +70,7 @@ adminRoutes.patch("/payroll/:id/pay", payPayroll);
 adminRoutes.get("/reports/summary", reportsSummary);
 adminRoutes.get("/reports/pdf", reportsPdf);
 adminRoutes.post("/users", createTeamMember);
+adminRoutes.get("/invites", invitesList);
+adminRoutes.post("/invites", createInvite);
+adminRoutes.post("/invites/:userId/regenerate", regenerateInvite);
+adminRoutes.delete("/invites/:userId", revokeInvite);
