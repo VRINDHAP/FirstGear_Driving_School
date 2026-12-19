@@ -1,84 +1,104 @@
 import Link from "next/link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import {
+  CheckSealSvg,
+  NotebookSvg,
+  RouteMapSvg,
+  SpeedGaugeSvg,
+  SteeringWheelSvg,
+} from "@/features/instructor/components/card-svgs";
 
 const PORTALS = [
   {
-    title: "Owner / Admin Portal",
+    title: "Owner / Admin",
     owner: "Nandana",
     href: "/admin/dashboard",
     description:
-      "Owner analytics, master timetable, fleet & breakdown reassignment, traffic fine tracing, RTO pipeline, GST billing, and instructor payroll.",
+      "Analytics, timetable, fleet & breakdowns, fine tracing, RTO pipeline, GST billing, and payroll.",
+    icon: <SpeedGaugeSvg className="h-10 w-10" />,
   },
   {
-    title: "Learner Portal",
+    title: "Learner",
     owner: "Sooraj",
     href: "/learner/dashboard",
     description:
-      "Self-book & reschedule lessons (3h cancellation rule), upload KYC & digital signature, road-sign mock quiz, licence milestones, and GST bills.",
+      "Book and reschedule lessons, upload KYC, road-sign quiz, licence tracker, and GST bills.",
+    icon: <RouteMapSvg className="h-10 w-10" />,
   },
   {
-    title: "Instructor Portal",
+    title: "Instructor",
     owner: "Surya",
     href: "/instructor/dashboard",
     description:
-      "Mobile-first daily schedule with pickup locations, post-lesson skill notes, learner history lookup, urgent car breakdown alerts, and teaching hours.",
+      "Today's lessons, skill notes, learner history, breakdown alerts, and monthly earnings.",
+    icon: <SteeringWheelSvg className="h-10 w-10" />,
   },
   {
     title: "Staff / Tutor Desk",
     owner: "Vrindha",
     href: "/staff/dashboard",
     description:
-      "Enquiries CRM (calls, walk-ins, WhatsApp), 1-click trial-to-admission KYC onboarding, RTO licence tracking, and walk-in fee collection.",
+      "Enquiries, trial-to-admission KYC onboarding, RTO paperwork, and walk-in fee collection.",
+    icon: <NotebookSvg className="h-10 w-10" />,
   },
   {
-    title: "Parent Portal",
+    title: "Parent",
     owner: "Vrindha",
     href: "/parent/dashboard",
     description:
-      "Monitor linked child's schedule, attendance, lesson-by-lesson skill ratings, RTO licence countdowns, and transparent GST fee dues.",
+      "Child's schedule, attendance, skill ratings, licence countdowns, and GST receipts.",
+    icon: <CheckSealSvg className="h-10 w-10" />,
   },
 ];
 
 export default function HomePage() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col justify-center px-6 py-16">
-      <div className="mb-10 space-y-3 text-center">
-        <Badge variant="secondary">Pune • 12 Dual-Control Cars • 6 Scooters • 10 Instructors</Badge>
-        <h1 className="text-4xl font-bold tracking-tight text-slate-900">
-          FirstGear Driving School Management System
-        </h1>
-        <p className="mx-auto max-w-2xl text-slate-600">
-          One unified software platform connecting enquiries, smart conflict-free scheduling,
-          skill tracking, RTO licence pipelines, fleet breakdowns, and GST billing.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/login"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Sign In to Your Portal
-          </Link>
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col justify-center px-6 py-16 md:px-10">
+      <div className="mb-12 flex flex-col gap-6 border-b border-zinc-200 pb-10 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-500">
+            FirstGear Driving School · Pune
+          </p>
+          <h1 className="text-4xl font-bold tracking-tight text-zinc-950 sm:text-5xl">
+            Driving School, simplified.
+          </h1>
+          <p className="max-w-xl text-sm leading-relaxed text-zinc-600">
+            12 dual-control cars, 6 scooters, and 10 instructors — one minimal platform from first
+            enquiry to driving licence.
+          </p>
         </div>
+
+        <Link
+          href="/login"
+          prefetch={true}
+          className="fg-press inline-flex h-11 shrink-0 items-center justify-center rounded-lg bg-zinc-950 px-6 text-sm font-medium text-white hover:bg-zinc-800"
+        >
+          Sign in
+        </Link>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {PORTALS.map((portal) => (
-          <Link key={portal.href} href={portal.href} className="group block">
-            <Card className="h-full transition-shadow group-hover:shadow-md">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle>{portal.title}</CardTitle>
-                  <Badge variant="outline">{portal.owner}</Badge>
+          <Link
+            key={portal.href}
+            href={portal.href}
+            prefetch={true}
+            className="fg-card group flex h-full flex-col justify-between rounded-xl border border-zinc-200 bg-white p-6 shadow-sm"
+          >
+            <div>
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div className="text-zinc-900/20 transition-colors duration-100 group-hover:text-zinc-950">
+                  {portal.icon}
                 </div>
-                <CardDescription>{portal.description}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <span className="text-sm font-medium text-primary group-hover:underline">
-                  Open {portal.title} →
+                <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700">
+                  {portal.owner}
                 </span>
-              </CardContent>
-            </Card>
+              </div>
+              <h2 className="text-lg font-bold tracking-tight text-zinc-950">{portal.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-600">{portal.description}</p>
+            </div>
+            <p className="mt-6 text-xs font-semibold uppercase tracking-wider text-zinc-950">
+              Open portal →
+            </p>
           </Link>
         ))}
       </div>

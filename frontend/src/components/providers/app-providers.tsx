@@ -10,9 +10,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            // Keep data fresh for 60s so tab/page switching feels instant.
-            staleTime: 60_000,
-            gcTime: 5 * 60_000,
+            // Long cache window keeps navigation instantaneous with zero refetch jitter.
+            staleTime: 2 * 60_000,
+            gcTime: 10 * 60_000,
             retry: 1,
             refetchOnWindowFocus: false,
             refetchOnReconnect: true,

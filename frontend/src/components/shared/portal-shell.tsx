@@ -105,7 +105,9 @@ export function PortalShell({
         </div>
       </aside>
 
-      <main className="fg-enter flex-1 p-4 md:p-8">{children}</main>
+      <main className="flex-1 px-5 py-6 md:px-10 md:py-10">
+        <div className="mx-auto w-full max-w-6xl">{children}</div>
+      </main>
     </div>
   );
 }
