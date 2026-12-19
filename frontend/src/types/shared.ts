@@ -51,4 +51,11 @@ export interface CalendarLessonEvent {
   vehicleCode?: string;
   learnerName?: string;
   pickupRequired?: boolean;
+  slotData?: {
+    start_time: string;
+    end_time: string;
+    duration_mins: number;
+    available_instructors: { id: string; full_name: string; gender: string }[];
+    available_vehicles: { id: string; code: string; model_name: string; registration_no: string }[];
+  };
 }

@@ -58,12 +58,45 @@
   .fg-press:active {
     transform: scale(0.98);
   }
+
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes slide-down {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-slide-up {
+    animation: slide-up 200ms ease-out;
+  }
+
+  .animate-slide-down {
+    animation: slide-down 200ms ease-out;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fg-card,
-  .fg-press {
+  .fg-press,
+  .animate-slide-up,
+  .animate-slide-down {
     transition: none;
+    animation: none;
   }
 }
 

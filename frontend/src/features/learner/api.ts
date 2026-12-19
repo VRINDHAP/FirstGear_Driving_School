@@ -1,10 +1,19 @@
 import { apiRequest } from "@/lib/api-client";
 import type {
+  AvailableSlot,
+  BookLessonPayload,
+  CancelLessonResponse,
   LearnerDashboardSummary,
+  LearnerDocumentsPayload,
   LearnerInvoice,
   LearnerLesson,
+  LearnerLicence,
   LearnerProfile,
   LearnerProfileUpdate,
+  LearnerProgressLog,
+  QuizAttemptsResponse,
+  QuizQuestion,
+  QuizSubmitResponse,
 } from "@/features/learner/types";
 
 export const learnerApi = {
@@ -15,7 +24,59 @@ export const learnerApi = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  saveDocuments: (payload: LearnerDocumentsPayload) =>
+    apiRequest<LearnerProfile>("/learner/profile/documents", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  saveSignature: (digital_signature_url: string) =>
+    apiRequest<LearnerProfile>("/learner/profile/signature", {
+      method: "POST",
+      body: JSON.stringify({ digital_signature_url }),
+    }),
+  getSlots: (date: string, vehicleType: "CAR" | "SCOOTER", femaleOnly: boolean) =>
+    apiRequest<AvailableSlot[]>(
+      `/learner/slots?date=${encodeURIComponent(date)}&vehicle_type=${vehicleType}&female_only=${femaleOnly}`
+    ),
+  bookLesson: (payload: BookLessonPayload) =>
+    apiRequest<LearnerLesson>("/learner/lessons/book", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  rescheduleLesson: (id: string, start_time: string, duration_mins?: number) =>
+    apiRequest<LearnerLesson>(`/learner/lessons/${id}/reschedule`, {
+      method: "PATCH",
+      body: JSON.stringify({ start_time, duration_mins }),
+    }),
+  cancelLesson: (id: string, reason?: string) =>
+    apiRequest<CancelLessonResponse>(`/learner/lessons/${id}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason: reason || null }),
+    }),
   getLessons: () => apiRequest<LearnerLesson[]>("/learner/lessons"),
+  getProgress: () => apiRequest<LearnerProgressLog[]>("/learner/progress"),
+  getQuizQuestions: (category?: string) =>
+    apiRequest<QuizQuestion[]>(
+      category
+        ? `/learner/quiz/questions?category=${encodeURIComponent(category)}`
+        : "/learner/quiz/questions"
+    ),
+  submitQuiz: (
+    answers: { question_id: string; selected_option: string }[],
+    duration_seconds: number
+  ) =>
+    apiRequest<QuizSubmitResponse>("/learner/quiz/submit", {
+      method: "POST",
+      body: JSON.stringify({ answers, duration_seconds }),
+    }),
+  getQuizAttempts: () =>
+    apiRequest<QuizAttemptsResponse>("/learner/quiz/attempts"),
+  getLicence: () => apiRequest<LearnerLicence | null>("/learner/licence"),
+  submitLicenceReview: (review_rating: number, review_text?: string) =>
+    apiRequest<LearnerLicence>("/learner/licence/review", {
+      method: "POST",
+      body: JSON.stringify({ review_rating, review_text }),
+    }),
   getPayments: () => apiRequest<LearnerInvoice[]>("/learner/payments"),
   getInvoiceById: (id: string) =>
     apiRequest<LearnerInvoice>(`/learner/invoices/${id}`),

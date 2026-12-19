@@ -27,7 +27,7 @@ async function requireLearner(user, columns = "id") {
 export async function getDashboardSummary(user) {
   const { data: learner, error } = await supabase
     .from("learners")
-    .select("id, kyc_verified")
+    .select("id, kyc_verified, address, pickup_address")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -54,6 +54,8 @@ export async function getDashboardSummary(user) {
     kyc_verified: Boolean(learner.kyc_verified),
     balance_due_inr: Number(balanceDue.toFixed(2)),
     licence_stage: licenceRes.data?.stage || null,
+    address: learner.address,
+    pickup_address: learner.pickup_address,
   };
 }
 

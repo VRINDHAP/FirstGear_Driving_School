@@ -5,6 +5,8 @@ export interface LearnerDashboardSummary {
   kyc_verified: boolean;
   balance_due_inr: number;
   licence_stage: string | null;
+  address: string | null;
+  pickup_address: string | null;
 }
 
 export interface LearnerProfile {
@@ -86,4 +88,133 @@ export interface LearnerInvoice {
   due_date: string | null;
   created_at: string;
   payments: LearnerPayment[];
+}
+
+export interface LearnerDocumentsPayload {
+  id_proof_url?: string;
+  address_proof_url?: string;
+  photo_url?: string;
+}
+
+export interface AvailableSlot {
+  start_time: string;
+  end_time: string;
+  duration_mins: number;
+  available_instructors: {
+    id: string;
+    full_name: string;
+    gender: string;
+  }[];
+  available_vehicles: {
+    id: string;
+    code: string;
+    model_name: string;
+    registration_no: string;
+  }[];
+}
+
+export interface BookLessonPayload {
+  instructor_id: string;
+  vehicle_id: string;
+  start_time: string;
+  duration_mins?: number;
+  lesson_kind?: string;
+  pickup_required?: boolean;
+  pickup_address?: string;
+}
+
+export interface CancelLessonResponse {
+  lesson: LearnerLesson;
+  is_late_cancellation: boolean;
+  quota_refunded: boolean;
+  message: string;
+}
+
+export interface LearnerProgressLog {
+  id: string;
+  lesson_id: string;
+  steering_score: number | null;
+  clutch_control_score: number | null;
+  gear_shifting_score: number | null;
+  reverse_parking_score: number | null;
+  hill_start_score: number | null;
+  traffic_rules_score: number | null;
+  overall_rating: number;
+  skills_practised: string[];
+  instructor_notes: string | null;
+  next_lesson_focus: string | null;
+  created_at: string;
+  lessons: {
+    start_time: string;
+    end_time: string;
+    lesson_kind: string;
+  } | null;
+  instructors: {
+    id: string;
+    users: {
+      full_name: string;
+    } | null;
+  } | null;
+}
+
+export interface QuizQuestion {
+  id: string;
+  category: string;
+  question_text: string;
+  image_url: string | null;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+}
+
+export interface QuizAttempt {
+  id: string;
+  total_questions: number;
+  correct_answers: number;
+  score_percent: number;
+  passed: boolean;
+  duration_seconds: number;
+  attempted_at: string;
+}
+
+export interface QuizSubmitResponse {
+  attempt: QuizAttempt;
+  feedback: {
+    question_id: string;
+    selected_option: string;
+    correct_option: string | null;
+    is_correct: boolean;
+    explanation: string | null;
+  }[];
+}
+
+export interface QuizAttemptsResponse {
+  attempts: QuizAttempt[];
+  is_test_ready: boolean;
+}
+
+export interface LearnerLicence {
+  id: string;
+  stage: string;
+  rto_office: string;
+  ll_application_no: string | null;
+  ll_number: string | null;
+  ll_issue_date: string | null;
+  dl_eligible_date: string | null;
+  ll_expiry_date: string | null;
+  dl_test_date: string | null;
+  dl_number: string | null;
+  attempt_count: number;
+  review_rating: number | null;
+  review_text: string | null;
+  next_course_offered: boolean;
+  notes: string | null;
+  updated_at: string;
+  vehicles: {
+    id: string;
+    code: string;
+    model_name: string;
+    registration_no: string;
+  } | null;
 }
