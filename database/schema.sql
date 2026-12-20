@@ -43,7 +43,7 @@ CREATE TYPE payroll_status AS ENUM ('DRAFT', 'APPROVED', 'PAID');
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     email VARCHAR(255) UNIQUE NOT NULL,
-    phone VARCHAR(20) UNIQUE NOT NULL,
+    phone VARCHAR(20) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     role user_role NOT NULL,
@@ -52,6 +52,8 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
 
 -- ============================================================================
 -- 2. STAFF / INSTRUCTORS

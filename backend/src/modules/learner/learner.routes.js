@@ -4,6 +4,7 @@ import { authenticate } from "../../middleware/auth.js";
 import { requireRoles } from "../../middleware/permissions.js";
 import {
   bookLesson,
+  cancelEnrollment,
   cancelLesson,
   dashboard,
   enrollCourse,
@@ -15,6 +16,7 @@ import {
   postLicenceReview,
   profile,
   progress,
+  quotaLedger,
   quotationPdf,
   quizAttempts,
   quizQuestions,
@@ -32,7 +34,9 @@ learnerRoutes.use(authenticate, requireRoles("LEARNER"));
 learnerRoutes.get("/dashboard", dashboard);
 learnerRoutes.get("/quotation/pdf", quotationPdf);
 learnerRoutes.post("/enroll", enrollCourse);
+learnerRoutes.post("/enrollments/:id/cancel", cancelEnrollment);
 learnerRoutes.post("/payments/pay", payInvoice);
+learnerRoutes.get("/quota-ledger", quotaLedger);
 learnerRoutes.get("/profile", profile);
 learnerRoutes.patch("/profile", updateProfile);
 learnerRoutes.post("/profile/documents", uploadDocuments);

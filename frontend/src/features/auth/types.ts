@@ -3,8 +3,8 @@ import type { GenderType, UserPublic } from "@/types/shared";
 export type PublicSignupRole = "LEARNER" | "PARENT";
 
 export interface LoginRequest {
-  /** Accepts either email address or phone number. */
-  identifier: string;
+  /** Unique email address used as the sole login identifier. */
+  email: string;
   password: string;
 }
 
@@ -16,7 +16,7 @@ export interface RegisterRequest {
   confirm_password: string;
   role: PublicSignupRole;
   gender: GenderType;
-  child_phone?: string | null;
+  child_email?: string | null;
 }
 
 export interface TokenResponse {

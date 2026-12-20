@@ -45,6 +45,25 @@ export default function LearnerDashboardPage() {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [showAddCourse, setShowAddCourse] = useState(false);
   const [payTarget, setPayTarget] = useState<LearnerPayTarget | null>(null);
+  const [withdrawBusyId, setWithdrawBusyId] = useState<string | null>(null);
+
+  const withdrawMutation = useMutation({
+    mutationFn: (enrollmentId: string) => learnerApi.cancelEnrollment(enrollmentId),
+    onSuccess: async (res) => {
+      setPdfError(null);
+      setStatusBanner(res.data.message);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["learner", "payments"] }),
+        queryClient.invalidateQueries({ queryKey: ["scheduling", "slots"] }),
+        queryClient.invalidateQueries({ queryKey: ["invoices"] }),
+      ]);
+    },
+    onError: (err) => {
+      setPdfError(err instanceof Error ? err.message : "Could not cancel enrollment.");
+    },
+    onSettled: () => setWithdrawBusyId(null),
+  });
 
   const enrollMutation = useMutation({
     mutationFn: (courseId: string) => learnerApi.enrollCourse(courseId),
@@ -274,6 +293,11 @@ export default function LearnerDashboardPage() {
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {pay.is_overdue && pay.balance_due > 0.01 && (
+                          <span className="mt-2 inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                            Overdue by {pay.days_overdue} day(s)
+                          </span>
+                        )}
                         {enr.payment_access && (
                           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[11px]">
                             <span className="font-medium text-zinc-700 tabular-nums">
@@ -308,17 +332,33 @@ export default function LearnerDashboardPage() {
                         >
                           Book {isScooter ? "Two-Wheeler" : "Car"} Lesson →
                         </Link>
-                        {c && (
-                          <button
-                            type="button"
-                            disabled={quoteBusyKey === c.id}
-                            onClick={() => void handleDownloadQuotation(c.id)}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950 disabled:opacity-50"
-                          >
-                            <FileDown className="h-3.5 w-3.5" />
-                            {quoteBusyKey === c.id ? "Generating..." : "Course Quotation PDF"}
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-3">
+                          {enr.lessons_completed === 0 && (
+                            <button
+                              type="button"
+                              disabled={withdrawBusyId === enr.enrollment_id}
+                              onClick={() => {
+                                if (!window.confirm("Withdraw from this course? Upcoming scheduled lessons will be cancelled.")) return;
+                                setWithdrawBusyId(enr.enrollment_id);
+                                withdrawMutation.mutate(enr.enrollment_id);
+                              }}
+                              className="text-xs font-medium text-red-600 hover:text-red-800 hover:underline disabled:opacity-50"
+                            >
+                              {withdrawBusyId === enr.enrollment_id ? "Withdrawing..." : "Withdraw"}
+                            </button>
+                          )}
+                          {c && (
+                            <button
+                              type="button"
+                              disabled={quoteBusyKey === c.id}
+                              onClick={() => void handleDownloadQuotation(c.id)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950 disabled:opacity-50"
+                            >
+                              <FileDown className="h-3.5 w-3.5" />
+                              {quoteBusyKey === c.id ? "Generating..." : "Course Quotation PDF"}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );

@@ -386,24 +386,20 @@ export async function acceptInviteToken(
     throw new AppError(400, "Enter a valid 10-digit phone number.", "VALIDATION_ERROR");
   }
 
-  // Verify email/phone uniqueness against OTHER users BEFORE consuming the invite link.
-  const [emailClash, phoneClash] = await Promise.all([
-    supabase.from("users").select("id").eq("email", finalEmail).neq("id", user.id).maybeSingle(),
-    supabase.from("users").select("id").eq("phone", finalPhone).neq("id", user.id).maybeSingle(),
-  ]);
+  // Verify EMAIL ID uniqueness against OTHER users (phone is contact-only and may be shared).
+  const { data: emailClash, error: emailClashErr } = await supabase
+    .from("users")
+    .select("id")
+    .eq("email", finalEmail)
+    .neq("id", user.id)
+    .maybeSingle();
 
-  if (emailClash.data) {
+  if (emailClashErr) throw new AppError(500, emailClashErr.message, "DB_ERROR");
+  if (emailClash) {
     throw new AppError(
       409,
       "That email address is already registered. Please use a different email.",
       "EMAIL_EXISTS"
-    );
-  }
-  if (phoneClash.data) {
-    throw new AppError(
-      409,
-      "That phone number is already registered. Please use a different phone number.",
-      "PHONE_EXISTS"
     );
   }
 

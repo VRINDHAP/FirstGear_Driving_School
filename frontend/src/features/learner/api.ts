@@ -95,6 +95,34 @@ export const learnerApi = {
       method: "POST",
       body: JSON.stringify({ course_id }),
     }),
+  cancelEnrollment: (enrollmentId: string, reason?: string) =>
+    apiRequest<{
+      cancelled: boolean;
+      enrollment_id: string;
+      refund_review_amount: number;
+      message: string;
+    }>(`/learner/enrollments/${enrollmentId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason: reason || null }),
+    }),
+  getQuotaLedger: () =>
+    apiRequest<{
+      total_consumed: number;
+      total_freed: number;
+      entries: {
+        lesson_id: string;
+        enrollment_id: string | null;
+        start_time: string;
+        status: string;
+        lesson_kind: string;
+        is_extra_lesson: boolean;
+        consumes_quota: boolean;
+        quota_impact: string;
+        instructor_name: string;
+        vehicle_code: string;
+        reason: string | null;
+      }[];
+    }>("/learner/quota-ledger"),
   payInvoice: (payload: {
     invoice_id?: string;
     mode: "PARTIAL" | "FULL";

@@ -12,7 +12,9 @@ import {
 } from "../../utils/slotScheduler.js";
 import {
   CONSUMING_LESSON_STATUSES,
+  checkAgeEligibility,
   computeLessonPaymentAccess,
+  computeOverdueStatus,
   resolveInvoiceTotalsForEnrollment,
 } from "../../utils/paymentAccess.js";
 import { getIstDayRange } from "../../utils/time.js";
@@ -102,7 +104,7 @@ async function loadSchedulerContext(dateStr, user) {
     user.role === "LEARNER"
       ? supabase
           .from("learners")
-          .select("id, primary_vehicle_id, pickup_address, prefers_female_instructor")
+          .select("id, date_of_birth, primary_vehicle_id, pickup_address, prefers_female_instructor")
           .eq("user_id", user.id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -129,7 +131,7 @@ async function loadSchedulerContext(dateStr, user) {
         .order("created_at", { ascending: true }),
       supabase
         .from("invoices")
-        .select("id, invoice_number, enrollment_id, total_amount, amount_paid, balance_due, status")
+        .select("id, invoice_number, enrollment_id, due_date, total_amount, amount_paid, balance_due, status")
         .eq("learner_id", learnerRes.data.id)
         .order("created_at", { ascending: false }),
       supabase
@@ -183,10 +185,14 @@ async function loadSchedulerContext(dateStr, user) {
         lessonAccessStatus = "ACTIVE_PARTIAL";
       }
     }
+    const overdue = computeOverdueStatus(invs[0]?.due_date || null, balanceDue);
     paymentSummary = {
       has_invoice: invs.length > 0,
       latest_invoice_id: invs[0]?.id || null,
       latest_invoice_number: invs[0]?.invoice_number || null,
+      due_date: invs[0]?.due_date || null,
+      is_overdue: overdue.is_overdue,
+      days_overdue: overdue.days_overdue,
       total_amount: Number(totalAmount.toFixed(2)),
       amount_paid: Number(amountPaid.toFixed(2)),
       balance_due: Number(balanceDue.toFixed(2)),
@@ -403,13 +409,17 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
     const matchingEnrollment =
       ctx.enrollments.find((e) => e.course?.vehicle_kind === payload.vehicle_kind) || ctx.enrollment;
 
-    // 0b. MANDATORY PAYMENT GATE: Learner MUST pay before booking; partial payment unlocks pro-rata lessons only.
+    // 0b. MANDATORY PAYMENT GATE & AGE COMPLIANCE (#14)
     if (!matchingEnrollment) {
       throw new AppError(
         402,
         "Please select a course and make at least a partial payment before booking lessons.",
         "PAYMENT_REQUIRED"
       );
+    }
+    const ageCheck = checkAgeEligibility(ctx.learner.date_of_birth, payload.vehicle_kind);
+    if (!ageCheck.eligible) {
+      throw new AppError(403, ageCheck.reason, "AGE_INELIGIBLE");
     }
     const access = matchingEnrollment.payment_access;
     if (!access || !access.can_book) {
@@ -623,6 +633,24 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
         "That instructor or vehicle was just booked by someone else. Please pick another option.",
         "SLOT_CONFLICT"
       );
+    }
+
+    // #8: Post-insert race-safety verification for partial-payment unlocked lesson cap.
+    if (!isExtra && access.payment_status === "PARTIAL") {
+      const { count: currentUsed } = await supabase
+        .from("lessons")
+        .select("id", { count: "exact", head: true })
+        .eq("enrollment_id", matchingEnrollment.id)
+        .in("status", CONSUMING_LESSON_STATUSES);
+
+      if ((currentUsed || 0) > access.unlocked_lessons) {
+        await supabase.from("lessons").delete().eq("id", inserted.id);
+        throw new AppError(
+          409,
+          "Another booking just used your last unlocked lesson. Pay the next installment to unlock more lessons.",
+          "CONCURRENT_QUOTA_EXCEEDED"
+        );
+      }
     }
 
     wsManager.broadcastEvent(

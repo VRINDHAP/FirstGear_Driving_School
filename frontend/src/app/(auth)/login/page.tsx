@@ -13,14 +13,14 @@ export default function LoginPage() {
   const router = useRouter();
   const loginMutation = useLogin();
 
-  const [identifier, setIdentifier] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     loginMutation.mutate(
-      { identifier: identifier.trim(), password },
+      { email: email.trim().toLowerCase(), password },
       {
         onSuccess: (data) => {
           router.push(getPortalHomeByRole(data.user.role));
@@ -44,32 +44,40 @@ export default function LoginPage() {
             Sign in
           </CardTitle>
           <CardDescription className="text-sm text-zinc-500">
-            Use your email or phone number. You will be taken straight to your portal.
+            Use your registered email address to sign in to your portal.
           </CardDescription>
         </CardHeader>
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="login-identifier" className="text-xs font-semibold text-zinc-700">
-                Email or Phone Number
+              <label htmlFor="login-email" className="text-xs font-semibold text-zinc-700">
+                Email Address
               </label>
               <input
-                id="login-identifier"
-                type="text"
+                id="login-email"
+                type="email"
                 required
-                autoComplete="username"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="you@example.com or 9876543210"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
                 className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="login-password" className="text-xs font-semibold text-zinc-700">
-                Password
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="login-password" className="text-xs font-semibold text-zinc-700">
+                  Password
+                </label>
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-medium text-zinc-500 hover:text-zinc-950 hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   id="login-password"

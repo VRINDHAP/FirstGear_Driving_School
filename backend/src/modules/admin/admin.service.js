@@ -3,6 +3,9 @@ import bcrypt from "bcryptjs";
 import { supabase } from "../../config/supabase.js";
 import { AppError } from "../../utils/response.js";
 import { calculateGstInvoice, computeLicenceDates } from "../../utils/businessRules.js";
+import { insertInvoiceWithRetry } from "../../utils/invoiceNumber.js";
+import { assertUniquePaymentReference } from "../../utils/paymentValidation.js";
+import { invalidateUserCache } from "../../middleware/auth.js";
 import { wsManager } from "../../utils/websocket.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -1412,14 +1415,8 @@ export async function createInvoice(payload) {
   if (!learner) throw new AppError(404, "Learner not found", "NOT_FOUND");
 
   const gst = calculateGstInvoice(payload.school_fee, payload.govt_rto_fee ?? 0);
-  const year = new Date().getUTCFullYear();
-  const { count } = await supabase.from("invoices").select("id", { count: "exact", head: true });
-  const nextSeq = String((count || 0) + 1).padStart(4, "0");
-  const invoiceNumber = `FG-${year}-${nextSeq}`;
-
-  let result = await supabase
-    .from("invoices")
-    .insert({
+  const createdInvoice = await insertInvoiceWithRetry(
+    (invoiceNumber) => ({
       invoice_number: invoiceNumber,
       learner_id: payload.learner_id,
       enrollment_id: payload.enrollment_id || null,
@@ -1432,31 +1429,10 @@ export async function createInvoice(payload) {
       balance_due: gst.total_amount,
       status: gst.total_amount === 0 ? "PAID" : "UNPAID",
       due_date: payload.due_date || null,
-    })
-    .select()
-    .single();
-
-  if (result.error?.code === "23505") {
-    const fallbackNum = `FG-${year}-${String(Date.now()).slice(-6)}`;
-    result = await supabase
-      .from("invoices")
-      .insert({
-        invoice_number: fallbackNum,
-        learner_id: payload.learner_id,
-        enrollment_id: payload.enrollment_id || null,
-        school_fee: gst.school_fee,
-        cgst_amount: gst.cgst_amount,
-        sgst_amount: gst.sgst_amount,
-        govt_rto_fee: gst.govt_rto_fee,
-        total_amount: gst.total_amount,
-        amount_paid: 0,
-        balance_due: gst.total_amount,
-        status: gst.total_amount === 0 ? "PAID" : "UNPAID",
-        due_date: payload.due_date || null,
-      })
-      .select()
-      .single();
-  }
+    }),
+    "*"
+  );
+  let result = { data: createdInvoice, error: null };
 
   if (result.error) throw new AppError(500, result.error.message, "DB_ERROR");
   return result.data;
@@ -1487,19 +1463,26 @@ export async function recordInvoicePayment(invoiceId, receivedByUserId, payload)
     );
   }
 
+  const uniqueRef = await assertUniquePaymentReference(payload.reference_no);
+
   const { data: payment, error: payErr } = await supabase
     .from("payments")
     .insert({
       invoice_id: invoiceId,
       amount: Number(amount.toFixed(2)),
       method: payload.method,
-      reference_no: payload.reference_no?.trim() || null,
+      reference_no: uniqueRef,
       received_by_user_id: receivedByUserId,
     })
     .select()
     .single();
 
-  if (payErr) throw new AppError(500, payErr.message, "DB_ERROR");
+  if (payErr) {
+    if (payErr.code === "23505") {
+      throw new AppError(409, "That payment reference / UTR number is already recorded.", "DUPLICATE_PAYMENT_REF");
+    }
+    throw new AppError(500, payErr.message, "DB_ERROR");
+  }
 
   const nextPaid = Number((Number(invoice.amount_paid) + amount).toFixed(2));
   const rawBalance = Number(invoice.total_amount) - nextPaid;
@@ -1912,22 +1895,23 @@ export async function createStaffOrInstructorUser({
   can_teach_scooter = false,
   hourly_rate = 300,
 }) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
   const { data: existing, error: existingErr } = await supabase
     .from("users")
     .select("id")
-    .or(`email.eq.${email},phone.eq.${phone}`)
+    .eq("email", normalizedEmail)
     .maybeSingle();
 
   if (existingErr) throw new AppError(500, existingErr.message, "DB_ERROR");
   if (existing) {
-    throw new AppError(409, "A user with this email or phone already exists", "USER_EXISTS");
+    throw new AppError(409, "A user with this email address already exists", "EMAIL_EXISTS");
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
   const { data: user, error: userErr } = await supabase
     .from("users")
     .insert({
-      email,
+      email: normalizedEmail,
       phone,
       password_hash: passwordHash,
       full_name,

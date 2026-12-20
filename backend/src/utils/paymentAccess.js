@@ -1,13 +1,12 @@
 /**
- * Shared Payment-Gated Lesson Access Calculator.
+ * Shared Payment-Gated Lesson Access, Age Compliance & Overdue Calculator.
  *
- * Business Rule:
- *   1. Learners CANNOT book lessons until at least a partial payment is made (amount_paid > 0).
- *   2. On partial payment, lessons are unlocked strictly pro-rata to the amount paid:
- *        unlocked_lessons = Math.floor(total_lessons * (amount_paid / total_amount))
- *   3. Once paid in full (balance_due <= 0.01), all course lessons are unlocked.
- *   4. Only non-cancelled lessons (COMPLETED, IN_PROGRESS, SCHEDULED, LATE_CANCELLED, NO_SHOW)
- *      count against unlocked lessons.
+ * Covers:
+ *   - Mandatory payment gate + pro-rata partial unlocking
+ *   - Strict multi-course invoice isolation (#11)
+ *   - Overbooked alert detection when invoice changes shrink unlocked count (#12)
+ *   - RTO minimum age eligibility check (#14): 16+ for Scooter, 18+ for Car
+ *   - Invoice overdue tracking (#19)
  */
 
 export const CONSUMING_LESSON_STATUSES = [
@@ -19,13 +18,7 @@ export const CONSUMING_LESSON_STATUSES = [
 ];
 
 /**
- * Pure calculator returning unlocked, used, and bookable lessons for a course enrollment.
- * @param {object} params
- * @param {number} params.totalLessons       Course total lessons
- * @param {number} params.usedLessons        Non-cancelled lessons already booked/completed for this enrollment
- * @param {number} params.totalAmount        Total billed invoice amount (incl. GST + RTO fee)
- * @param {number} params.amountPaid         Total amount paid so far against this invoice
- * @param {number} params.balanceDue         Remaining unpaid balance
+ * Pure calculator returning unlocked, used, overbooked, and bookable lessons for an enrollment.
  */
 export function computeLessonPaymentAccess({
   totalLessons,
@@ -55,6 +48,8 @@ export function computeLessonPaymentAccess({
       used_lessons: used,
       bookable_lessons_remaining: 0,
       locked_lessons: total,
+      overbooked_by: used,
+      has_overbooking_alert: used > 0,
       paid_ratio: 0,
       paid_percent: 0,
       payment_status: "UNPAID",
@@ -66,23 +61,26 @@ export function computeLessonPaymentAccess({
               balance,
               Number((billed * 0.5).toFixed(2))
             ).toFixed(2)}) or the full fee (Rs. ${billed.toFixed(2)}) to unlock lessons.`
-          : "No course fee invoice found yet. Select a course and make a payment to unlock lessons.",
+          : "No course fee invoice found for this enrollment yet. Please contact the desk or pay to unlock lessons.",
     };
   }
 
   // Paid in full -> unlock 100% of lessons
   if (balance <= 0.01 || paid >= billed - 0.01) {
     const remaining = Math.max(0, total - used);
+    const overbooked = Math.max(0, used - total);
     return {
       total_lessons: total,
       unlocked_lessons: total,
       used_lessons: used,
       bookable_lessons_remaining: remaining,
       locked_lessons: 0,
+      overbooked_by: overbooked,
+      has_overbooking_alert: overbooked > 0,
       paid_ratio: 1,
       paid_percent: 100,
       payment_status: "PAID",
-      can_book: true, // Full fee paid; if remaining === 0 learner can book extra paid lesson
+      can_book: true,
       block_reason: null,
       block_message: null,
     };
@@ -94,6 +92,7 @@ export function computeLessonPaymentAccess({
   const unlocked = Math.min(total, Math.floor(total * ratio));
   const remaining = Math.max(0, unlocked - used);
   const locked = Math.max(0, total - unlocked);
+  const overbooked = Math.max(0, used - unlocked);
 
   let blockReason = null;
   let blockMessage = null;
@@ -102,11 +101,16 @@ export function computeLessonPaymentAccess({
     blockMessage = `Your payment of Rs. ${paid.toFixed(2)} (${paidPercent}%) is not enough to unlock a lesson yet. Pay more to unlock lessons.`;
   } else if (remaining <= 0) {
     blockReason = "PARTIAL_LIMIT_REACHED";
-    blockMessage = `You have used all ${unlocked} of ${total} lessons unlocked by your partial payment (Rs. ${paid.toFixed(
-      2
-    )} paid of Rs. ${billed.toFixed(2)}). Pay Rs. ${balance.toFixed(
-      2
-    )} (or the next installment) to unlock the remaining ${locked} lesson(s).`;
+    blockMessage =
+      overbooked > 0
+        ? `Notice: ${overbooked} booked lesson(s) exceed your currently unlocked quota (${unlocked}/${total}). Pay Rs. ${balance.toFixed(
+            2
+          )} (or next installment) to cover them and unlock more.`
+        : `You have used all ${unlocked} of ${total} lessons unlocked by your partial payment (Rs. ${paid.toFixed(
+            2
+          )} paid of Rs. ${billed.toFixed(2)}). Pay Rs. ${balance.toFixed(
+            2
+          )} (or the next installment) to unlock the remaining ${locked} lesson(s).`;
   }
 
   return {
@@ -115,6 +119,8 @@ export function computeLessonPaymentAccess({
     used_lessons: used,
     bookable_lessons_remaining: remaining,
     locked_lessons: locked,
+    overbooked_by: overbooked,
+    has_overbooking_alert: overbooked > 0,
     paid_ratio: Number(ratio.toFixed(4)),
     paid_percent: paidPercent,
     payment_status: "PARTIAL",
@@ -125,25 +131,88 @@ export function computeLessonPaymentAccess({
 }
 
 /**
- * Resolves invoice totals for a specific enrollment, falling back to learner-wide
- * invoice totals if invoices were created without an `enrollment_id`.
+ * Resolves invoice totals strictly for a specific enrollment (#11).
+ * Only falls back to legacy unlinked invoices (enrollment_id == null) when NO invoice
+ * belongs directly to this enrollment AND NO other invoice uses enrollment_id linking.
  */
 export function resolveInvoiceTotalsForEnrollment(enrollmentId, invoices = []) {
-  const matched = invoices.filter((inv) => inv.enrollment_id === enrollmentId);
-  const pool = matched.length > 0 ? matched : invoices;
+  const activeInvoices = (invoices || []).filter((inv) => inv.status !== "CANCELLED");
+  const matched = activeInvoices.filter((inv) => inv.enrollment_id === enrollmentId);
+  const anyLinkedExist = activeInvoices.some((inv) => Boolean(inv.enrollment_id));
+
+  let pool = matched;
+  if (matched.length === 0 && !anyLinkedExist) {
+    // Legacy compatibility: only if none of this learner's invoices have enrollment_id populated
+    pool = activeInvoices;
+  }
+
   const totalAmount = pool.reduce((s, r) => s + Number(r.total_amount || 0), 0);
   const amountPaid = pool.reduce((s, r) => s + Number(r.amount_paid || 0), 0);
   const balanceDue = Math.max(
     0,
-    pool.reduce((s, r) => s + Number(r.balance_due ?? Number(r.total_amount || 0) - Number(r.amount_paid || 0)), 0)
+    pool.reduce(
+      (s, r) => s + Number(r.balance_due ?? Number(r.total_amount || 0) - Number(r.amount_paid || 0)),
+      0
+    )
   );
   const primaryInvoice = pool[0] || null;
   return {
     invoice_id: primaryInvoice?.id || null,
     invoice_number: primaryInvoice?.invoice_number || null,
+    due_date: primaryInvoice?.due_date || null,
     total_amount: Number(totalAmount.toFixed(2)),
     amount_paid: Number(amountPaid.toFixed(2)),
     balance_due: Number(balanceDue.toFixed(2)),
     has_invoice: pool.length > 0,
   };
+}
+
+/**
+ * Checks Indian Motor Vehicles Act minimum age eligibility (#14):
+ *   - Two-Wheeler (SCOOTER): minimum 16 years (gearless MCWOG)
+ *   - Four-Wheeler (CAR):    minimum 18 years (LMV)
+ * Returns { eligible, age, requiredAge, reason }.
+ */
+export function checkAgeEligibility(dateOfBirth, vehicleKind = "CAR", now = new Date()) {
+  const requiredAge = vehicleKind === "SCOOTER" ? 16 : 18;
+  if (!dateOfBirth) {
+    return { eligible: true, age: null, requiredAge, missingDob: true, reason: null };
+  }
+  const dob = new Date(dateOfBirth);
+  if (Number.isNaN(dob.getTime())) {
+    return { eligible: true, age: null, requiredAge, missingDob: true, reason: null };
+  }
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const monthDiff = now.getUTCMonth() - dob.getUTCMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < dob.getUTCDate())) {
+    age -= 1;
+  }
+  if (age < requiredAge) {
+    return {
+      eligible: false,
+      age,
+      requiredAge,
+      missingDob: false,
+      reason: `Minimum legal age for ${
+        vehicleKind === "SCOOTER" ? "two-wheeler" : "car"
+      } training is ${requiredAge} years (current age: ${age}).`,
+    };
+  }
+  return { eligible: true, age, requiredAge, missingDob: false, reason: null };
+}
+
+/**
+ * Computes overdue status for an unpaid/partial invoice (#19).
+ */
+export function computeOverdueStatus(dueDate, balanceDue, now = new Date()) {
+  const balance = Number(balanceDue || 0);
+  if (!dueDate || balance <= 0.01) {
+    return { is_overdue: false, days_overdue: 0 };
+  }
+  const due = new Date(`${String(dueDate).slice(0, 10)}T23:59:59.000Z`);
+  if (Number.isNaN(due.getTime()) || now.getTime() <= due.getTime()) {
+    return { is_overdue: false, days_overdue: 0 };
+  }
+  const daysOverdue = Math.max(1, Math.floor((now.getTime() - due.getTime()) / 86_400_000));
+  return { is_overdue: true, days_overdue: daysOverdue };
 }

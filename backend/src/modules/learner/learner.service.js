@@ -4,9 +4,17 @@ import { supabase } from "../../config/supabase.js";
 import { calculateGstInvoice, isLateCancellation } from "../../utils/businessRules.js";
 import {
   CONSUMING_LESSON_STATUSES,
+  checkAgeEligibility,
   computeLessonPaymentAccess,
+  computeOverdueStatus,
   resolveInvoiceTotalsForEnrollment,
 } from "../../utils/paymentAccess.js";
+import {
+  buildUniqueQuotationNumber,
+  insertInvoiceWithRetry,
+} from "../../utils/invoiceNumber.js";
+import { assertUniquePaymentReference } from "../../utils/paymentValidation.js";
+import { SHIFT_WINDOWS } from "../../utils/slotScheduler.js";
 import { buildQuotationPdfBuffer } from "../../utils/quotationPdf.js";
 import { AppError } from "../../utils/response.js";
 import { wsManager } from "../../utils/websocket.js";
@@ -197,6 +205,8 @@ export async function getDashboardSummary(user) {
   const minPartialAmount =
     balanceDue > 0 ? Number(Math.min(balanceDue, totalAmount * 0.5).toFixed(2)) : 0;
 
+  const overdue = computeOverdueStatus(invoices[0]?.due_date || null, balanceDue);
+
   return {
     total_lessons: totalLessons,
     lessons_completed: lessonsCompleted,
@@ -219,6 +229,8 @@ export async function getDashboardSummary(user) {
       latest_invoice_id: invoices[0]?.id || null,
       latest_invoice_number: invoices[0]?.invoice_number || null,
       due_date: invoices[0]?.due_date || null,
+      is_overdue: overdue.is_overdue,
+      days_overdue: overdue.days_overdue,
       school_fee: schoolFee,
       cgst_amount: cgstAmount,
       sgst_amount: sgstAmount,
@@ -294,9 +306,7 @@ export async function getLearnerQuotationPdf(user, courseId = null) {
     }
   }
 
-  const now = new Date();
-  const suffix = String(learner.id).replace(/-/g, "").slice(0, 6).toUpperCase();
-  const quoteNo = `QTN-${now.getUTCFullYear()}-${suffix}`;
+  const quoteNo = buildUniqueQuotationNumber({ learnerId: learner.id, courses });
 
   const buffer = await buildQuotationPdfBuffer({
     learnerUser: user,
@@ -459,34 +469,30 @@ export async function enrollLearnerInCourse(user, courseId) {
 
   if (enrollErr) throw new AppError(500, enrollErr.message, "DB_ERROR");
 
-  // Auto-generate matching GST Tax Invoice (roll back enrollment if invoice insert fails).
+  // Auto-generate matching GST Tax Invoice with collision retry (#16); roll back enrollment on failure.
   const gst = calculateGstInvoice(course.school_fee, course.govt_rto_fee ?? 0);
-  const invoiceNumber = await generateUniqueInvoiceNumber();
-
-  const { data: invoice, error: invErr } = await supabase
-    .from("invoices")
-    .insert({
-      invoice_number: invoiceNumber,
-      learner_id: learner.id,
-      enrollment_id: enrollment.id,
-      school_fee: gst.school_fee,
-      cgst_amount: gst.cgst_amount,
-      sgst_amount: gst.sgst_amount,
-      govt_rto_fee: gst.govt_rto_fee,
-      total_amount: gst.total_amount,
-      amount_paid: 0,
-      balance_due: gst.total_amount,
-      status: "UNPAID",
-      due_date: dueDate,
-    })
-    .select(
+  let invoice;
+  try {
+    invoice = await insertInvoiceWithRetry(
+      (invoiceNumber) => ({
+        invoice_number: invoiceNumber,
+        learner_id: learner.id,
+        enrollment_id: enrollment.id,
+        school_fee: gst.school_fee,
+        cgst_amount: gst.cgst_amount,
+        sgst_amount: gst.sgst_amount,
+        govt_rto_fee: gst.govt_rto_fee,
+        total_amount: gst.total_amount,
+        amount_paid: 0,
+        balance_due: gst.total_amount,
+        status: "UNPAID",
+        due_date: dueDate,
+      }),
       "id, invoice_number, school_fee, cgst_amount, sgst_amount, govt_rto_fee, total_amount, amount_paid, balance_due, status, due_date"
-    )
-    .single();
-
-  if (invErr) {
+    );
+  } catch (err) {
     await supabase.from("enrollments").delete().eq("id", enrollment.id);
-    throw new AppError(500, invErr.message, "DB_ERROR");
+    throw err;
   }
 
   // Non-blocking: create licence pipeline row if course includes licence support and none exists.
@@ -571,9 +577,10 @@ export async function payLearnerInvoice(
     requestedAmount: amount,
   });
 
-  const cleanRef =
-    String(reference_no || "").trim() ||
-    `FG-${method}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  // #2: Reject duplicate UTR / reference numbers across all payments.
+  const cleanRef = reference_no
+    ? await assertUniquePaymentReference(reference_no)
+    : `FG-${method}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
   const { data: payment, error: payErr } = await supabase
     .from("payments")
@@ -588,7 +595,16 @@ export async function payLearnerInvoice(
     .select("id, invoice_id, amount, method, reference_no, paid_at")
     .single();
 
-  if (payErr) throw new AppError(500, payErr.message, "DB_ERROR");
+  if (payErr) {
+    if (payErr.code === "23505") {
+      throw new AppError(
+        409,
+        "That payment reference / UTR number is already recorded.",
+        "DUPLICATE_PAYMENT_REF"
+      );
+    }
+    throw new AppError(500, payErr.message, "DB_ERROR");
+  }
 
   // Optimistic lock on previous amount_paid so double-clicks cannot double-apply.
   const { data: updatedInvoice, error: updErr } = await supabase
@@ -1258,7 +1274,7 @@ export async function bookLearnerLesson(user, payload) {
     throw new AppError(400, "start_time must be a valid future timestamp", "BAD_REQUEST");
   }
 
-  const learner = await requireLearner(user, "id, pickup_address");
+  const learner = await requireLearner(user, "id, pickup_address, date_of_birth");
 
   const [instructorRes, vehicleRes, enrollmentRes, invRes, usedRes] = await Promise.all([
     supabase
@@ -1307,6 +1323,12 @@ export async function bookLearnerLesson(user, payload) {
     amountPaid: invTotals.amount_paid,
     balanceDue: invTotals.balance_due,
   });
+  // #14: Enforce RTO minimum age eligibility when date_of_birth is recorded.
+  const ageCheck = checkAgeEligibility(learner.date_of_birth, vehicleRes.data?.vehicle_kind || "CAR");
+  if (!ageCheck.eligible) {
+    throw new AppError(403, ageCheck.reason, "AGE_INELIGIBLE");
+  }
+
   if (!access.can_book) {
     throw new AppError(402, access.block_message, access.block_reason || "PAYMENT_REQUIRED");
   }
@@ -1376,13 +1398,22 @@ export async function bookLearnerLesson(user, payload) {
     throw new AppError(500, insertError.message, "DB_ERROR");
   }
 
-  if (hasQuota) {
-    const { error: decError } = await supabase
-      .from("enrollments")
-      .update({ lessons_remaining: enrollment.lessons_remaining - 1 })
-      .eq("id", enrollment.id);
+  // #8: Post-insert race-safety verification for partial-payment unlocked lesson cap.
+  if (hasQuota && access.payment_status === "PARTIAL") {
+    const { count: currentUsed } = await supabase
+      .from("lessons")
+      .select("id", { count: "exact", head: true })
+      .eq("enrollment_id", enrollment.id)
+      .in("status", CONSUMING_LESSON_STATUSES);
 
-    if (decError) throw new AppError(500, decError.message, "DB_ERROR");
+    if ((currentUsed || 0) > access.unlocked_lessons) {
+      await supabase.from("lessons").delete().eq("id", created.id);
+      throw new AppError(
+        409,
+        "Another booking just used your last unlocked lesson. Pay the next installment to unlock more lessons.",
+        "CONCURRENT_QUOTA_EXCEEDED"
+      );
+    }
   }
 
   wsManager.broadcastEvent(
@@ -1408,7 +1439,9 @@ export async function rescheduleLearnerLesson(user, lessonId, { start_time, dura
 
   const { data: lesson, error: findError } = await supabase
     .from("lessons")
-    .select("id, instructor_id, vehicle_id, duration_mins, status, instructors ( user_id )")
+    .select(
+      "id, instructor_id, vehicle_id, duration_mins, start_time, status, instructors ( user_id, shift, is_on_leave ), vehicles ( status )"
+    )
     .eq("id", lessonId)
     .eq("learner_id", learner.id)
     .maybeSingle();
@@ -1419,8 +1452,40 @@ export async function rescheduleLearnerLesson(user, lessonId, { start_time, dura
     throw new AppError(400, "Only SCHEDULED lessons can be rescheduled", "BAD_REQUEST");
   }
 
+  // #9: Enforce 3-hour late-reschedule cutoff, leave/breakdown status, operating hours, and shift window.
+  if (isLateCancellation(lesson.start_time, new Date())) {
+    throw new AppError(
+      409,
+      "Lessons cannot be rescheduled less than 3 hours before the start time.",
+      "LATE_RESCHEDULE"
+    );
+  }
+  if (lesson.instructors?.is_on_leave) {
+    throw new AppError(409, "Your assigned instructor is currently on leave. Please contact the desk.", "INSTRUCTOR_ON_LEAVE");
+  }
+  if (lesson.vehicles?.status && lesson.vehicles.status !== "AVAILABLE") {
+    throw new AppError(
+      409,
+      `Your assigned vehicle is currently unavailable (${lesson.vehicles.status.toLowerCase()}). Please contact the desk.`,
+      "VEHICLE_UNAVAILABLE"
+    );
+  }
+
   const newDuration = Number(duration_mins) || lesson.duration_mins;
   const endDate = new Date(startDate.getTime() + newDuration * 60 * 1000);
+
+  const startIst = new Date(startDate.getTime() + IST_OFFSET_MS);
+  const endIst = new Date(endDate.getTime() + IST_OFFSET_MS);
+  const startMin = startIst.getUTCHours() * 60 + startIst.getUTCMinutes();
+  const endMin = endIst.getUTCHours() * 60 + endIst.getUTCMinutes();
+  if (startMin < 6 * 60 || endMin > 20 * 60) {
+    throw new AppError(400, "Lessons must be scheduled between 6:00 AM and 8:00 PM IST.", "OUTSIDE_OPERATING_HOURS");
+  }
+  const shiftKey = lesson.instructors?.shift || "FULL_DAY";
+  const [shiftStart, shiftEnd] = SHIFT_WINDOWS[shiftKey] || SHIFT_WINDOWS.FULL_DAY;
+  if (startMin < shiftStart || endMin > shiftEnd) {
+    throw new AppError(409, "Selected time is outside your instructor's shift hours.", "INSTRUCTOR_OFF_SHIFT");
+  }
 
   const { data: conflicts, error: conflictError } = await supabase
     .from("lessons")
@@ -1501,23 +1566,10 @@ export async function cancelLearnerLesson(user, lessonId, { reason = null } = {}
 
   if (updateError) throw new AppError(500, updateError.message, "DB_ERROR");
 
-  // Refund 1 lesson only if cancelled >= 3 hours before start and not an extra paid lesson
-  let quotaRefunded = false;
-  if (!isLate && !lesson.is_extra_lesson && lesson.enrollment_id) {
-    const { data: enrollment } = await supabase
-      .from("enrollments")
-      .select("id, lessons_remaining")
-      .eq("id", lesson.enrollment_id)
-      .maybeSingle();
-
-    if (enrollment) {
-      await supabase
-        .from("enrollments")
-        .update({ lessons_remaining: enrollment.lessons_remaining + 1 })
-        .eq("id", enrollment.id);
-      quotaRefunded = true;
-    }
-  }
+  // #7 FIX: Booking never decrements `enrollments.lessons_remaining` (only completion does).
+  // Early cancellation simply moves the lesson to CANCELLED (which no longer counts against
+  // unlocked slots in CONSUMING_LESSON_STATUSES), avoiding the +1 quota inflation bug!
+  const quotaRefunded = !isLate && !lesson.is_extra_lesson;
 
   const targetUserIds = [user.id];
   if (lesson.instructors?.user_id) targetUserIds.push(lesson.instructors.user_id);
@@ -1533,7 +1585,147 @@ export async function cancelLearnerLesson(user, lessonId, { reason = null } = {}
     is_late_cancellation: isLate,
     quota_refunded: quotaRefunded,
     message: isLate
-      ? "Cancelled within 3 hours — counts as 1 lesson from your quota."
-      : "Lesson cancelled — 1 lesson refunded to your quota.",
+      ? "Cancelled within 3 hours — counts as 1 lesson from your unlocked quota."
+      : "Lesson cancelled — your unlocked lesson slot is immediately freed for rebooking.",
+  };
+}
+
+/**
+ * #10: Withdraw / cancel an active enrollment before any lesson is completed or in progress.
+ * Cancels upcoming scheduled lessons, sets enrollment to CANCELLED, and alerts Admin/Staff
+ * if any partial/full payment was already collected (for credit note / refund review).
+ */
+export async function cancelLearnerEnrollment(user, enrollmentId, { reason = null } = {}) {
+  const learner = await requireLearner(user, "id, parent_user_id");
+
+  const { data: enrollment, error: enrErr } = await supabase
+    .from("enrollments")
+    .select("id, course_id, status, lessons_completed, course:courses(name)")
+    .eq("id", enrollmentId)
+    .eq("learner_id", learner.id)
+    .maybeSingle();
+
+  if (enrErr) throw new AppError(500, enrErr.message, "DB_ERROR");
+  if (!enrollment) throw new AppError(404, "Enrollment not found.", "NOT_FOUND");
+  if (enrollment.status !== "ACTIVE") {
+    throw new AppError(409, "Only active enrollments can be cancelled.", "INVALID_STATE");
+  }
+
+  const { count: startedCount } = await supabase
+    .from("lessons")
+    .select("id", { count: "exact", head: true })
+    .eq("enrollment_id", enrollment.id)
+    .in("status", ["IN_PROGRESS", "COMPLETED"]);
+
+  if ((startedCount || 0) > 0 || Number(enrollment.lessons_completed || 0) > 0) {
+    throw new AppError(
+      409,
+      "Cannot withdraw after lessons have started. Contact FirstGear desk to switch or pause your course.",
+      "LESSONS_ALREADY_STARTED"
+    );
+  }
+
+  // Cancel upcoming scheduled lessons for this enrollment
+  await supabase
+    .from("lessons")
+    .update({
+      status: "CANCELLED",
+      cancelled_at: new Date().toISOString(),
+      cancellation_reason: reason || "Enrollment withdrawn by learner",
+    })
+    .eq("enrollment_id", enrollment.id)
+    .eq("status", "SCHEDULED");
+
+  const { error: updEnrErr } = await supabase
+    .from("enrollments")
+    .update({ status: "CANCELLED" })
+    .eq("id", enrollment.id);
+
+  if (updEnrErr) throw new AppError(500, updEnrErr.message, "DB_ERROR");
+
+  // Handle linked invoice: zero out unpaid balance or flag refund review for Admin/Staff
+  const { data: linkedInvoices } = await supabase
+    .from("invoices")
+    .select("id, invoice_number, amount_paid, balance_due, status")
+    .eq("enrollment_id", enrollment.id);
+
+  let paidAmountPendingRefund = 0;
+  for (const inv of linkedInvoices || []) {
+    paidAmountPendingRefund += Number(inv.amount_paid || 0);
+    if (Number(inv.amount_paid || 0) <= 0.01 && inv.status === "UNPAID") {
+      await supabase
+        .from("invoices")
+        .update({ balance_due: 0, updated_at: new Date().toISOString() })
+        .eq("id", inv.id);
+    }
+  }
+
+  if (paidAmountPendingRefund > 0) {
+    const { data: admins } = await supabase
+      .from("users")
+      .select("id")
+      .in("role", ["ADMIN", "STAFF"])
+      .eq("is_active", true);
+
+    if (admins && admins.length > 0) {
+      await supabase.from("notifications").insert(
+        admins.map((a) => ({
+          user_id: a.id,
+          title: "Enrollment Withdrawal — Refund Review",
+          message: `Learner withdrew from ${enrollment.course?.name || "course"}. Paid amount Rs. ${paidAmountPendingRefund.toFixed(2)} needs refund/credit note review.`,
+          category: "PAYMENT",
+        }))
+      );
+    }
+  }
+
+  return {
+    cancelled: true,
+    enrollment_id: enrollment.id,
+    refund_review_amount: Number(paidAmountPendingRefund.toFixed(2)),
+    message:
+      paidAmountPendingRefund > 0
+        ? `Enrollment cancelled. Your paid amount (Rs. ${paidAmountPendingRefund.toFixed(2)}) has been flagged for FirstGear refund / credit note review.`
+        : "Enrollment cancelled. You can now select a different course.",
+  };
+}
+
+/**
+ * #18: Detailed Quota Ledger — explains exactly which lessons consumed unlocked slots
+ * and which early cancellations were freed back.
+ */
+export async function getLearnerQuotaLedger(user) {
+  const learner = await requireLearner(user, "id");
+  const { data: lessons, error } = await supabase
+    .from("lessons")
+    .select(
+      "id, enrollment_id, lesson_kind, status, start_time, end_time, duration_mins, is_extra_lesson, cancellation_reason, vehicle:vehicles(code, model_name), instructor:instructors(user:users(full_name))"
+    )
+    .eq("learner_id", learner.id)
+    .order("start_time", { ascending: false });
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  const entries = (lessons || []).map((l) => {
+    const consumes = CONSUMING_LESSON_STATUSES.includes(l.status) && !l.is_extra_lesson;
+    return {
+      lesson_id: l.id,
+      enrollment_id: l.enrollment_id,
+      start_time: l.start_time,
+      status: l.status,
+      lesson_kind: l.lesson_kind,
+      is_extra_lesson: Boolean(l.is_extra_lesson),
+      consumes_quota: consumes,
+      quota_impact: l.is_extra_lesson ? "EXTRA_PAID" : consumes ? "USED (-1)" : "FREED (0)",
+      instructor_name: l.instructor?.user?.full_name || "-",
+      vehicle_code: l.vehicle?.code || "-",
+      reason: l.cancellation_reason || null,
+    };
+  });
+
+  return {
+    total_consumed: entries.filter((e) => e.consumes_quota).length,
+    total_freed: entries.filter((e) => !e.consumes_quota && !e.is_extra_lesson).length,
+    entries,
   };
 }

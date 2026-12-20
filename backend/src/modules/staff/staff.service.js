@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import { supabase } from "../../config/supabase.js";
 import { calculateGstInvoice, computeLicenceDates } from "../../utils/businessRules.js";
+import { assertUniquePaymentReference } from "../../utils/paymentValidation.js";
 import { AppError } from "../../utils/response.js";
 import { wsManager } from "../../utils/websocket.js";
 
@@ -1259,22 +1260,30 @@ export async function recordPayment({ invoice_id, amount, method, reference_no }
     );
   }
 
+  const uniqueRef = await assertUniquePaymentReference(reference_no);
+
   const paymentInsert = await supabase
     .from("payments")
     .insert({
       invoice_id,
       amount: Number(numericAmount.toFixed(2)),
       method,
-      reference_no:
-        reference_no && String(reference_no).trim() !== ""
-          ? String(reference_no).trim()
-          : null,
+      reference_no: uniqueRef,
       received_by_user_id: staffUserId || null,
     })
     .select("*")
     .single();
 
-  if (paymentInsert.error) throw new AppError(500, paymentInsert.error.message, "DB_ERROR");
+  if (paymentInsert.error) {
+    if (paymentInsert.error.code === "23505") {
+      throw new AppError(
+        409,
+        "That payment reference / UTR number is already recorded.",
+        "DUPLICATE_PAYMENT_REF"
+      );
+    }
+    throw new AppError(500, paymentInsert.error.message, "DB_ERROR");
+  }
 
   const newAmountPaid = Number((Number(invoice.amount_paid) + numericAmount).toFixed(2));
   const rawBalance = Number(invoice.total_amount) - newAmountPaid;

@@ -10,6 +10,7 @@ import { staffRoutes } from "./modules/staff/staff.routes.js";
 import { invoicePdfRoutes } from "./modules/invoices/invoices.routes.js";
 import { schedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
 import { publicRoutes } from "./modules/public/public.routes.js";
+import { rateLimit } from "./middleware/rateLimit.js";
 
 export function createApp() {
   const app = express();
@@ -60,7 +61,11 @@ export function createApp() {
   app.use(`${env.apiV1Prefix}/staff`, staffRoutes); // Vrindha
   app.use(`${env.apiV1Prefix}/invoices`, invoicePdfRoutes); // GST Tax Invoice PDF
   app.use(`${env.apiV1Prefix}/scheduling`, schedulingRoutes); // Smart slot scheduler
-  app.use(`${env.apiV1Prefix}/public`, publicRoutes); // Public landing page enquiries
+  app.use(
+    `${env.apiV1Prefix}/public`,
+    rateLimit({ name: "public", maxRequests: 20, windowMs: 15 * 60 * 1000 }),
+    publicRoutes
+  ); // Public landing page enquiries
 
   app.use((_req, res) => {
     res.status(404).json({

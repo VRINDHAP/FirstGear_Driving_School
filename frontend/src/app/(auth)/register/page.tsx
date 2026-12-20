@@ -43,7 +43,7 @@ export default function RegisterPage() {
     registerMutation.mutate(
       {
         full_name: fullName.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         phone: phone.trim(),
         password,
         confirm_password: confirmPassword,

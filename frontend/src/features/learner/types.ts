@@ -20,6 +20,8 @@ export interface LessonPaymentAccess {
   used_lessons: number;
   bookable_lessons_remaining: number;
   locked_lessons: number;
+  overbooked_by?: number;
+  has_overbooking_alert?: boolean;
   paid_ratio: number;
   paid_percent: number;
   payment_status: "PAID" | "PARTIAL" | "UNPAID";
@@ -45,6 +47,8 @@ export interface LearnerPaymentSummary {
   latest_invoice_id: string | null;
   latest_invoice_number: string | null;
   due_date: string | null;
+  is_overdue?: boolean;
+  days_overdue?: number;
   school_fee: number;
   cgst_amount: number;
   sgst_amount: number;
