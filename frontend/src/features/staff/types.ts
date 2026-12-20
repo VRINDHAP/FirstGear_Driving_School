@@ -54,6 +54,7 @@ export interface Enquiry {
 export interface CreateEnquiryInput {
   full_name: string;
   phone: string;
+  email: string;
   gender: EnquiryGender;
   source: EnquirySource;
   vehicle_kind: VehicleKind;

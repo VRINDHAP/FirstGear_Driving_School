@@ -63,7 +63,7 @@ export async function listEnquiries(_req, res, next) {
 // POST /api/v1/staff/enquiries
 // Saves a new enquiry after checking required fields.
 // Expected JSON body (matches database/schema.sql columns):
-//   { full_name, phone, gender, source, vehicle_kind, pickup_address, notes }
+//   { full_name, phone, email, gender, source, vehicle_kind, pickup_address, notes }
 export async function addEnquiry(req, res, next) {
   try {
     const body = req.body || {};
@@ -71,6 +71,7 @@ export async function addEnquiry(req, res, next) {
     // Read fields sent from the frontend form.
     const fullName = String(body.full_name || "").trim();
     const phone = String(body.phone || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
     const gender = String(body.gender || "OTHER").trim().toUpperCase();
     const rawSource = String(body.source || "CALL").trim().toUpperCase();
     const source = rawSource.replaceAll("-", "_").replaceAll(" ", "_");
@@ -85,6 +86,10 @@ export async function addEnquiry(req, res, next) {
 
     if (phone === "") {
       throw new AppError(400, "Phone number is required.", "VALIDATION_ERROR");
+    }
+
+    if (email !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new AppError(400, "Please enter a valid email address.", "VALIDATION_ERROR");
     }
 
     // Check that gender matches one of the allowed database values.
@@ -122,6 +127,7 @@ export async function addEnquiry(req, res, next) {
       {
         full_name: fullName,
         phone: phone,
+        email: email,
         gender: gender,
         source: source,
         vehicle_kind: vehicleKind,

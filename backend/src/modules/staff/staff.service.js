@@ -111,6 +111,7 @@ export async function createEnquiry(enquiryInput, staffUserId) {
   // Read and clean each field from enquiryInput.
   const cleanName = String(enquiryInput.full_name || "").trim();
   const cleanPhone = String(enquiryInput.phone || "").trim();
+  const cleanEmail = String(enquiryInput.email || "").trim().toLowerCase();
   const cleanPickupAddress = String(enquiryInput.pickup_address || "").trim();
   const cleanNotes = String(enquiryInput.notes || "").trim();
 
@@ -145,6 +146,7 @@ export async function createEnquiry(enquiryInput, staffUserId) {
   const newRow = {
     full_name: cleanName,
     phone: cleanPhone,
+    email: cleanEmail === "" ? null : cleanEmail,
     gender: cleanGender,
     source: cleanSource,
     vehicle_kind: cleanVehicleKind,

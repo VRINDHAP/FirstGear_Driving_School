@@ -73,6 +73,7 @@ export default function StaffEnquiriesPage() {
   // ---- State for the form inputs ----
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [gender, setGender] = useState<EnquiryGender>("OTHER");
   const [source, setSource] = useState<EnquirySource>("CALL");
   const [vehicleKind, setVehicleKind] = useState<VehicleKind>("CAR");
@@ -138,6 +139,7 @@ export default function StaffEnquiriesPage() {
       await createEnquiry({
         full_name: fullName.trim(),
         phone: phone.trim(),
+        email: email.trim(),
         gender: gender,
         source: source,
         vehicle_kind: vehicleKind,
@@ -148,6 +150,7 @@ export default function StaffEnquiriesPage() {
       // Clear the form inputs after saving successfully.
       setFullName("");
       setPhone("");
+      setEmail("");
       setGender("OTHER");
       setSource("CALL");
       setVehicleKind("CAR");
@@ -259,6 +262,21 @@ export default function StaffEnquiriesPage() {
                   value={phone}
                   onChange={(event) => setPhone(event.target.value)}
                   placeholder="e.g., 9876543210"
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              {/* Email Input */}
+              <div className="space-y-1">
+                <label htmlFor="email" className="block text-sm font-medium text-slate-700">
+                  Email (Gmail)
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="e.g., rohan@gmail.com"
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
@@ -386,6 +404,7 @@ export default function StaffEnquiriesPage() {
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-4 font-medium">Name</th>
                     <th className="py-2 pr-4 font-medium">Phone</th>
+                    <th className="py-2 pr-4 font-medium">Email</th>
                     <th className="py-2 pr-4 font-medium">Gender</th>
                     <th className="py-2 pr-4 font-medium">Source</th>
                     <th className="py-2 pr-4 font-medium">Vehicle Type</th>
@@ -404,6 +423,9 @@ export default function StaffEnquiriesPage() {
                           {enquiry.full_name}
                         </td>
                         <td className="py-3 pr-4 text-slate-700">{enquiry.phone}</td>
+                        <td className="py-3 pr-4 text-slate-700">
+                          {enquiry.email || "—"}
+                        </td>
                         <td className="py-3 pr-4 text-slate-700">
                           {formatGenderLabel(enquiry.gender || "OTHER")}
                         </td>
