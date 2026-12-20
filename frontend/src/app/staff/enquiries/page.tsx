@@ -8,7 +8,24 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { convertEnquiry, createEnquiry, getEnquiries } from "@/features/staff/api";
-import type { Enquiry, EnquirySource, EnquiryStatus, VehicleKind } from "@/features/staff/types";
+import type {
+  Enquiry,
+  EnquiryGender,
+  EnquirySource,
+  EnquiryStatus,
+  VehicleKind,
+} from "@/features/staff/types";
+
+// Helper function to turn database gender codes into friendly display text.
+function formatGenderLabel(gender: EnquiryGender) {
+  if (gender === "MALE") {
+    return "Male";
+  }
+  if (gender === "FEMALE") {
+    return "Female";
+  }
+  return "Other";
+}
 
 // Helper function to turn database source codes into friendly display text.
 function formatSourceLabel(source: EnquirySource) {
@@ -56,6 +73,7 @@ export default function StaffEnquiriesPage() {
   // ---- State for the form inputs ----
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [gender, setGender] = useState<EnquiryGender>("OTHER");
   const [source, setSource] = useState<EnquirySource>("CALL");
   const [vehicleKind, setVehicleKind] = useState<VehicleKind>("CAR");
   const [pickupAddress, setPickupAddress] = useState("");
@@ -120,6 +138,7 @@ export default function StaffEnquiriesPage() {
       await createEnquiry({
         full_name: fullName.trim(),
         phone: phone.trim(),
+        gender: gender,
         source: source,
         vehicle_kind: vehicleKind,
         pickup_address: pickupAddress.trim(),
@@ -129,6 +148,7 @@ export default function StaffEnquiriesPage() {
       // Clear the form inputs after saving successfully.
       setFullName("");
       setPhone("");
+      setGender("OTHER");
       setSource("CALL");
       setVehicleKind("CAR");
       setPickupAddress("");
@@ -243,6 +263,23 @@ export default function StaffEnquiriesPage() {
                 />
               </div>
 
+              {/* Gender Dropdown */}
+              <div className="space-y-1">
+                <label htmlFor="gender" className="block text-sm font-medium text-slate-700">
+                  Gender
+                </label>
+                <select
+                  id="gender"
+                  value={gender}
+                  onChange={(event) => setGender(event.target.value as EnquiryGender)}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+
               {/* Source Dropdown */}
               <div className="space-y-1">
                 <label htmlFor="source" className="block text-sm font-medium text-slate-700">
@@ -349,6 +386,7 @@ export default function StaffEnquiriesPage() {
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-4 font-medium">Name</th>
                     <th className="py-2 pr-4 font-medium">Phone</th>
+                    <th className="py-2 pr-4 font-medium">Gender</th>
                     <th className="py-2 pr-4 font-medium">Source</th>
                     <th className="py-2 pr-4 font-medium">Vehicle Type</th>
                     <th className="py-2 pr-4 font-medium">Status</th>
@@ -366,6 +404,9 @@ export default function StaffEnquiriesPage() {
                           {enquiry.full_name}
                         </td>
                         <td className="py-3 pr-4 text-slate-700">{enquiry.phone}</td>
+                        <td className="py-3 pr-4 text-slate-700">
+                          {formatGenderLabel(enquiry.gender || "OTHER")}
+                        </td>
                         <td className="py-3 pr-4 text-slate-700">
                           {formatSourceLabel(enquiry.source)}
                         </td>

@@ -25,6 +25,7 @@ import {
 // Allowed enum values from database/schema.sql.
 const ALLOWED_SOURCES = ["CALL", "WALK_IN", "WHATSAPP", "WEBSITE"];
 const ALLOWED_VEHICLE_KINDS = ["CAR", "SCOOTER"];
+const ALLOWED_GENDERS = ["MALE", "FEMALE", "OTHER"];
 
 // Strict calendar date validator (rejects impossible dates like 2026-02-30 or 2025-13-45).
 function isValidCalendarDate(value) {
@@ -62,7 +63,7 @@ export async function listEnquiries(_req, res, next) {
 // POST /api/v1/staff/enquiries
 // Saves a new enquiry after checking required fields.
 // Expected JSON body (matches database/schema.sql columns):
-//   { full_name, phone, source, vehicle_kind, pickup_address, notes }
+//   { full_name, phone, gender, source, vehicle_kind, pickup_address, notes }
 export async function addEnquiry(req, res, next) {
   try {
     const body = req.body || {};
@@ -70,6 +71,7 @@ export async function addEnquiry(req, res, next) {
     // Read fields sent from the frontend form.
     const fullName = String(body.full_name || "").trim();
     const phone = String(body.phone || "").trim();
+    const gender = String(body.gender || "OTHER").trim().toUpperCase();
     const rawSource = String(body.source || "CALL").trim().toUpperCase();
     const source = rawSource.replaceAll("-", "_").replaceAll(" ", "_");
     const vehicleKind = String(body.vehicle_kind || "CAR").trim().toUpperCase();
@@ -83,6 +85,15 @@ export async function addEnquiry(req, res, next) {
 
     if (phone === "") {
       throw new AppError(400, "Phone number is required.", "VALIDATION_ERROR");
+    }
+
+    // Check that gender matches one of the allowed database values.
+    if (!ALLOWED_GENDERS.includes(gender)) {
+      throw new AppError(
+        400,
+        "Gender must be MALE, FEMALE, or OTHER.",
+        "VALIDATION_ERROR"
+      );
     }
 
     // Check that source matches one of the allowed database values.
@@ -111,6 +122,7 @@ export async function addEnquiry(req, res, next) {
       {
         full_name: fullName,
         phone: phone,
+        gender: gender,
         source: source,
         vehicle_kind: vehicleKind,
         pickup_address: pickupAddress,

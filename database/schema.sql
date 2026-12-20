@@ -147,6 +147,7 @@ CREATE TABLE enquiries (
     full_name VARCHAR(150) NOT NULL,
     phone VARCHAR(20) NOT NULL,
     email VARCHAR(255),
+    gender gender_type NOT NULL DEFAULT 'OTHER',
     source enquiry_source NOT NULL DEFAULT 'CALL',
     interested_course_id UUID REFERENCES courses(id) ON DELETE SET NULL,
     vehicle_kind vehicle_type NOT NULL DEFAULT 'CAR',

@@ -29,12 +29,16 @@ export type EnquiryStatus =
 // Allowed vehicle types from the `vehicle_type` enum in schema.sql.
 export type VehicleKind = "CAR" | "SCOOTER";
 
+// Allowed gender values from the `gender_type` enum in schema.sql.
+export type EnquiryGender = "MALE" | "FEMALE" | "OTHER";
+
 // Shape of one row coming back from the `enquiries` table in Supabase.
 export interface Enquiry {
   id: string;
   full_name: string;
   phone: string;
   email: string | null;
+  gender: EnquiryGender;
   source: EnquirySource;
   vehicle_kind: VehicleKind;
   pickup_address: string | null;
@@ -50,6 +54,7 @@ export interface Enquiry {
 export interface CreateEnquiryInput {
   full_name: string;
   phone: string;
+  gender: EnquiryGender;
   source: EnquirySource;
   vehicle_kind: VehicleKind;
   pickup_address: string;

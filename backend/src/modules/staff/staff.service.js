@@ -137,10 +137,15 @@ export async function createEnquiry(enquiryInput, staffUserId) {
     needsPickup = true;
   }
 
+  // Normalize gender to uppercase to match the database enum:
+  // 'MALE', 'FEMALE', 'OTHER'
+  const cleanGender = String(enquiryInput.gender || "OTHER").trim().toUpperCase();
+
   // Build the exact row object using column names from database/schema.sql.
   const newRow = {
     full_name: cleanName,
     phone: cleanPhone,
+    gender: cleanGender,
     source: cleanSource,
     vehicle_kind: cleanVehicleKind,
     pickup_address: cleanPickupAddress === "" ? null : cleanPickupAddress,
@@ -264,7 +269,7 @@ export async function convertEnquiryToLearner(enquiryId) {
           password_hash: tempPasswordHash,
           full_name: enquiry.full_name,
           role: "LEARNER",
-          gender: "OTHER",
+          gender: enquiry.gender || "OTHER",
           is_active: true,
         })
         .select("id")
