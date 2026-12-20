@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Eye, EyeOff } from "lucide-react";
+import { AlertCircle, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,6 +34,14 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-4">
       <Card className="w-full max-w-md rounded-2xl border-zinc-200 bg-white shadow-sm">
         <CardHeader className="space-y-3 pb-4">
+          <Link
+            href="/"
+            prefetch={true}
+            className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to home
+          </Link>
           <BrandLogo href="/" subtitle="Driving School · Pune" />
           <div className="space-y-1 pt-1">
             <CardTitle className="text-2xl font-bold tracking-[-0.025em] text-zinc-950">

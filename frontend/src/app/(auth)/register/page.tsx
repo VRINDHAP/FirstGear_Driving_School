@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Eye, EyeOff } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Button } from "@/components/ui/button";
 import { useRegister } from "@/features/auth/hooks/use-auth";
@@ -74,6 +74,14 @@ export default function RegisterPage() {
     <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-8">
       <div className="w-full max-w-[420px] rounded-2xl border border-zinc-200 bg-white p-7 shadow-sm sm:p-8">
         <div className="mb-6 space-y-4">
+          <Link
+            href="/"
+            prefetch={true}
+            className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to home
+          </Link>
           <BrandLogo href="/" subtitle="Driving School · Pune" compact />
           <div>
             <h1 className="text-xl font-bold tracking-[-0.025em] text-zinc-950">
