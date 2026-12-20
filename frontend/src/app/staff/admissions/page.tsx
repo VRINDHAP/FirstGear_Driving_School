@@ -6,7 +6,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  convertEnquiry,
   createAdmission,
   fetchAdmissions,
   updateAdmissionStatus,
@@ -16,15 +15,6 @@ import type {
   EnrollmentStatus,
 } from "@/features/staff/types";
 import { formatINR } from "@/lib/utils";
-
-function getEnquiryBadgeClass(status: string) {
-  if (status === "CONVERTED") return "border-emerald-200 bg-emerald-50 text-emerald-700";
-  if (status === "FOLLOW_UP" || status === "TRIAL_BOOKED") {
-    return "border-amber-200 bg-amber-50 text-amber-700";
-  }
-  if (status === "LOST") return "border-red-200 bg-red-50 text-red-700";
-  return "border-slate-200 bg-slate-100 text-slate-700";
-}
 
 function getEnrollmentBadgeClass(status: EnrollmentStatus) {
   if (status === "ACTIVE") return "border-emerald-200 bg-emerald-50 text-emerald-700";
@@ -46,8 +36,7 @@ export default function StaffAdmissionsPage() {
   const [createInvoice, setCreateInvoice] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Action loading states
-  const [convertingId, setConvertingId] = useState<string | null>(null);
+  // Action loading state
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const loadAdmissions = useCallback(async () => {
@@ -108,26 +97,6 @@ export default function StaffAdmissionsPage() {
     }
   }
 
-  async function handleConvertEnquiry(enquiryId: string, fullName: string) {
-    setErrorMessage("");
-    setSuccessMessage("");
-    setConvertingId(enquiryId);
-    try {
-      const res = await convertEnquiry(enquiryId);
-      setSuccessMessage(fullName + " converted to learner. You can now assign a course above.");
-      if (res.data?.learner?.id) {
-        setSelectedLearnerId(res.data.learner.id);
-      }
-      await loadAdmissions();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Could not convert enquiry."
-      );
-    } finally {
-      setConvertingId(null);
-    }
-  }
-
   async function handleStatusChange(enrollmentId: string, status: EnrollmentStatus) {
     setErrorMessage("");
     setSuccessMessage("");
@@ -145,7 +114,6 @@ export default function StaffAdmissionsPage() {
     }
   }
 
-  const enquiries = data?.enquiries || [];
   const enrollments = data?.enrollments || [];
   const learners = data?.learners || [];
   const courses = data?.courses || [];
@@ -158,7 +126,7 @@ export default function StaffAdmissionsPage() {
           Admissions
         </h1>
         <p className="text-sm text-slate-500">
-          Convert pending enquiries into learners, confirm course admissions, and generate GST invoices.
+          Confirm course admissions and generate GST invoices.
         </p>
       </div>
 
@@ -275,72 +243,6 @@ export default function StaffAdmissionsPage() {
               </Button>
             </div>
           </form>
-        </CardContent>
-      </Card>
-
-      {/* Pending & Converted Enquiries Table */}
-      <Card className="border-slate-200 bg-white shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-lg text-slate-900">Enquiries Queue</CardTitle>
-          <CardDescription className="text-slate-500">
-            Pending and converted enquiries. Convert any pending lead before assigning a course.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <p className="py-4 text-sm text-slate-500">Loading enquiries...</p>
-          ) : enquiries.length === 0 ? (
-            <p className="py-4 text-sm text-slate-500">No enquiries available yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-4 font-medium">Name</th>
-                    <th className="py-2 pr-4 font-medium">Phone</th>
-                    <th className="py-2 pr-4 font-medium">Vehicle</th>
-                    <th className="py-2 pr-4 font-medium">Status</th>
-                    <th className="py-2 text-right font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {enquiries.map((enquiry) => (
-                    <tr key={enquiry.id} className="border-b border-slate-100">
-                      <td className="py-3 pr-4 font-medium text-slate-900">
-                        {enquiry.full_name}
-                      </td>
-                      <td className="py-3 pr-4 text-slate-700">{enquiry.phone}</td>
-                      <td className="py-3 pr-4 text-slate-700">{enquiry.vehicle_kind}</td>
-                      <td className="py-3 pr-4">
-                        <Badge className={getEnquiryBadgeClass(enquiry.status)}>
-                          {enquiry.status}
-                        </Badge>
-                      </td>
-                      <td className="py-3 text-right">
-                        {enquiry.status !== "CONVERTED" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={convertingId === enquiry.id}
-                            onClick={() =>
-                              void handleConvertEnquiry(enquiry.id, enquiry.full_name)
-                            }
-                            className="bg-blue-600 text-white hover:bg-blue-700"
-                          >
-                            {convertingId === enquiry.id ? "Converting..." : "Convert"}
-                          </Button>
-                        ) : (
-                          <span className="text-xs font-medium text-emerald-700">
-                            Converted
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </CardContent>
       </Card>
 
