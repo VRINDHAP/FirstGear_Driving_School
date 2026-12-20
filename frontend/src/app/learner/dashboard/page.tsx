@@ -274,6 +274,31 @@ export default function LearnerDashboardPage() {
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {enr.payment_access && (
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[11px]">
+                            <span className="font-medium text-zinc-700 tabular-nums">
+                              Unlocked by payment:{" "}
+                              <strong className="text-zinc-950">
+                                {enr.payment_access.unlocked_lessons} / {enr.payment_access.total_lessons}
+                              </strong>{" "}
+                              ({enr.payment_access.paid_percent}% paid)
+                            </span>
+                            <span
+                              className={cn(
+                                "font-semibold tabular-nums",
+                                enr.payment_access.can_book
+                                  ? "text-emerald-700"
+                                  : "text-red-700"
+                              )}
+                            >
+                              {enr.payment_access.can_book
+                                ? `${enr.payment_access.bookable_lessons_remaining} bookable now`
+                                : enr.payment_access.payment_status === "UNPAID"
+                                  ? "Pay to unlock"
+                                  : "Pay more to unlock"}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">

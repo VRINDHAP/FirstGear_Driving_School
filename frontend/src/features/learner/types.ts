@@ -14,6 +14,20 @@ export interface LearnerCourseInfo {
   description: string | null;
 }
 
+export interface LessonPaymentAccess {
+  total_lessons: number;
+  unlocked_lessons: number;
+  used_lessons: number;
+  bookable_lessons_remaining: number;
+  locked_lessons: number;
+  paid_ratio: number;
+  paid_percent: number;
+  payment_status: "PAID" | "PARTIAL" | "UNPAID";
+  can_book: boolean;
+  block_reason: string | null;
+  block_message: string | null;
+}
+
 export interface LearnerEnrolledCourse {
   enrollment_id: string;
   status: string;
@@ -22,6 +36,7 @@ export interface LearnerEnrolledCourse {
   lessons_remaining: number;
   extra_lessons_taken: number;
   start_date: string;
+  payment_access?: LessonPaymentAccess;
   course: LearnerCourseInfo | null;
 }
 

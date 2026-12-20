@@ -7,12 +7,18 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  CreditCard,
   FileDown,
+  Lock,
   MapPin,
   User,
   UserCheck,
   Users,
 } from "lucide-react";
+import {
+  LearnerPayModal,
+  type LearnerPayTarget,
+} from "@/features/learner/components/learner-pay-modal";
 import { apiRequest } from "@/lib/api-client";
 import { downloadQuotationPdf } from "@/lib/download-pdf";
 import { cn } from "@/lib/utils";
@@ -87,6 +93,29 @@ interface AllowedPreset {
   lessons_remaining: number;
 }
 
+interface PaymentAccessInfo {
+  total_lessons: number;
+  unlocked_lessons: number;
+  used_lessons: number;
+  bookable_lessons_remaining: number;
+  locked_lessons: number;
+  paid_ratio: number;
+  paid_percent: number;
+  payment_status: "PAID" | "PARTIAL" | "UNPAID";
+  can_book: boolean;
+  block_reason: string | null;
+  block_message: string | null;
+}
+
+interface InvoiceSummaryInfo {
+  invoice_id: string | null;
+  invoice_number: string | null;
+  total_amount: number;
+  amount_paid: number;
+  balance_due: number;
+  has_invoice: boolean;
+}
+
 interface SlotsResponse {
   date: string;
   vehicle_kind: VehicleKind;
@@ -103,6 +132,8 @@ interface SlotsResponse {
     extra_lesson_fee_inr: number;
     allowed_vehicle_kinds: VehicleKind[];
     allowed_presets: AllowedPreset[];
+    active_payment_access?: PaymentAccessInfo;
+    active_invoice_summary?: InvoiceSummaryInfo;
     enrolled_courses: {
       enrollment_id: string;
       course_id: string | null;
@@ -113,6 +144,8 @@ interface SlotsResponse {
       lessons_remaining: number;
       lessons_completed: number;
       total_lessons: number;
+      payment_access?: PaymentAccessInfo;
+      invoice_summary?: InvoiceSummaryInfo;
     }[];
     payment_summary: {
       has_invoice: boolean;
@@ -186,6 +219,8 @@ export function SlotCalendar() {
   const [pickupAddress, setPickupAddress] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [quoteBusy, setQuoteBusy] = useState(false);
+  const [payTarget, setPayTarget] = useState<LearnerPayTarget | null>(null);
+  const [paySuccessBanner, setPaySuccessBanner] = useState<string | null>(null);
   const [bookedInfo, setBookedInfo] = useState<{
     label: string;
     instructor: string;
@@ -386,12 +421,28 @@ export function SlotCalendar() {
 
   const openSlotsCount = slots.filter((s) => s.available).length;
   const eligibleInstructorCount = instructors.filter((i) => i.eligible).length;
+  const paymentAccess = learnerCtx?.active_payment_access ?? null;
+  const invoiceSummary = learnerCtx?.active_invoice_summary ?? null;
+  const bookingLockedByPayment = Boolean(
+    learnerCtx && paymentAccess && !paymentAccess.can_book
+  );
   const isExtraLesson =
     learnerCtx !== null &&
+    paymentAccess?.payment_status === "PAID" &&
     (!learnerCtx.has_active_enrollment || learnerCtx.lessons_remaining <= 0);
 
   return (
     <div className="space-y-6">
+      {paySuccessBanner && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
+        >
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+          <span>{paySuccessBanner}</span>
+        </div>
+      )}
+
       {bookedInfo && (
         <div
           role="status"
@@ -426,30 +477,87 @@ export function SlotCalendar() {
                   ₹{learnerCtx.payment_summary.amount_paid.toLocaleString("en-IN")}
                 </strong>{" "}
                 / ₹{learnerCtx.payment_summary.total_amount.toLocaleString("en-IN")}
-                {learnerCtx.payment_summary.balance_due > 0 ? (
+                {paymentAccess && (
                   <>
                     {" "}
-                    · Balance Due:{" "}
-                    <strong className="text-amber-300">
-                      ₹{learnerCtx.payment_summary.balance_due.toLocaleString("en-IN")}
-                    </strong>
+                    · Unlocked:{" "}
+                    <strong className="text-white">
+                      {paymentAccess.unlocked_lessons}/{paymentAccess.total_lessons}
+                    </strong>{" "}
+                    ({paymentAccess.bookable_lessons_remaining} left to book)
                   </>
-                ) : (
-                  <span className="ml-1.5 text-emerald-300">· Paid in full</span>
                 )}
               </p>
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={quoteBusy}
-            onClick={() => void handleDownloadQuote()}
-            className="fg-press inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-3.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60"
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            {quoteBusy ? "Generating..." : "Quotation PDF"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {invoiceSummary && invoiceSummary.has_invoice && invoiceSummary.balance_due > 0.01 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPayTarget({
+                    invoiceId: invoiceSummary.invoice_id ?? undefined,
+                    invoiceNumber: invoiceSummary.invoice_number ?? undefined,
+                    totalAmount: invoiceSummary.total_amount,
+                    amountPaid: invoiceSummary.amount_paid,
+                    balanceDue: invoiceSummary.balance_due,
+                  })
+                }
+                className="fg-press inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-3.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200"
+              >
+                <CreditCard className="h-3.5 w-3.5" />
+                Pay Now
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={quoteBusy}
+              onClick={() => void handleDownloadQuote()}
+              className="fg-press inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 text-xs font-semibold text-zinc-100 hover:border-zinc-500 disabled:opacity-60"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              {quoteBusy ? "Generating..." : "Quotation PDF"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mandatory Payment Gate Banner */}
+      {bookingLockedByPayment && paymentAccess && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-bold">
+                {paymentAccess.payment_status === "UNPAID"
+                  ? "Payment required to unlock lesson booking"
+                  : "All lessons unlocked by your partial payment are used"}
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900">{paymentAccess.block_message}</p>
+            </div>
+          </div>
+          {invoiceSummary && invoiceSummary.has_invoice && invoiceSummary.balance_due > 0.01 && (
+            <button
+              type="button"
+              onClick={() =>
+                setPayTarget({
+                  invoiceId: invoiceSummary.invoice_id ?? undefined,
+                  invoiceNumber: invoiceSummary.invoice_number ?? undefined,
+                  totalAmount: invoiceSummary.total_amount,
+                  amountPaid: invoiceSummary.amount_paid,
+                  balanceDue: invoiceSummary.balance_due,
+                })
+              }
+              className="fg-press inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 text-xs font-bold text-white hover:bg-zinc-800"
+            >
+              <CreditCard className="h-4 w-4" />
+              Pay Now (Partial / Full)
+            </button>
+          )}
         </div>
       )}
 
@@ -935,17 +1043,34 @@ export function SlotCalendar() {
 
                 <button
                   type="button"
-                  disabled={bookMutation.isPending}
+                  disabled={bookMutation.isPending || bookingLockedByPayment}
                   onClick={handleConfirm}
-                  className="fg-press h-11 w-full rounded-lg bg-zinc-950 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                  className="fg-press h-11 w-full rounded-lg bg-zinc-950 text-sm font-semibold text-white hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-600"
                 >
-                  {bookMutation.isPending ? "Booking..." : "Confirm & Book Lesson"}
+                  {bookingLockedByPayment
+                    ? "Complete Payment to Book"
+                    : bookMutation.isPending
+                      ? "Booking..."
+                      : "Confirm & Book Lesson"}
                 </button>
               </div>
             )}
           </div>
         </aside>
       </div>
+
+      <LearnerPayModal
+        open={Boolean(payTarget)}
+        target={payTarget}
+        onClose={() => setPayTarget(null)}
+        onSuccess={({ amount, status }) => {
+          setPaySuccessBanner(
+            status === "PAID"
+              ? `Payment of ₹${amount.toLocaleString("en-IN")} received! All course lessons are now unlocked for booking.`
+              : `Partial payment of ₹${amount.toLocaleString("en-IN")} received! Your unlocked lesson count has been updated immediately.`
+          );
+        }}
+      />
     </div>
   );
 }

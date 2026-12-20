@@ -10,6 +10,11 @@ import {
   isActiveTeachingInstructor,
   overlaps,
 } from "../../utils/slotScheduler.js";
+import {
+  CONSUMING_LESSON_STATUSES,
+  computeLessonPaymentAccess,
+  resolveInvoiceTotalsForEnrollment,
+} from "../../utils/paymentAccess.js";
 import { getIstDayRange } from "../../utils/time.js";
 import { AppError, sendSuccess } from "../../utils/response.js";
 import { wsManager } from "../../utils/websocket.js";
@@ -109,8 +114,10 @@ async function loadSchedulerContext(dateStr, user) {
 
   let enrollments = [];
   let paymentSummary = null;
+  let invoices = [];
+  let usedByEnrollment = new Map();
   if (learnerRes.data) {
-    const [enrollRes, invRes] = await Promise.all([
+    const [enrollRes, invRes, usedRes] = await Promise.all([
       supabase
         .from("enrollments")
         .select(`
@@ -122,12 +129,45 @@ async function loadSchedulerContext(dateStr, user) {
         .order("created_at", { ascending: true }),
       supabase
         .from("invoices")
-        .select("total_amount, amount_paid, balance_due, status")
-        .eq("learner_id", learnerRes.data.id),
+        .select("id, invoice_number, enrollment_id, total_amount, amount_paid, balance_due, status")
+        .eq("learner_id", learnerRes.data.id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("lessons")
+        .select("enrollment_id, status")
+        .eq("learner_id", learnerRes.data.id)
+        .in("status", CONSUMING_LESSON_STATUSES),
     ]);
     enrollments = enrollRes.data || [];
+    invoices = invRes.data || [];
 
-    const invs = invRes.data || [];
+    for (const row of usedRes.data || []) {
+      if (!row.enrollment_id) continue;
+      usedByEnrollment.set(row.enrollment_id, (usedByEnrollment.get(row.enrollment_id) || 0) + 1);
+    }
+
+    // Attach exact payment-gated lesson access to each active enrollment.
+    enrollments = enrollments.map((enr) => {
+      const invTotals = resolveInvoiceTotalsForEnrollment(enr.id, invoices);
+      const usedCount = Math.max(
+        usedByEnrollment.get(enr.id) || 0,
+        Number(enr.lessons_completed || 0)
+      );
+      const access = computeLessonPaymentAccess({
+        totalLessons: enr.total_lessons,
+        usedLessons: usedCount,
+        totalAmount: invTotals.total_amount,
+        amountPaid: invTotals.amount_paid,
+        balanceDue: invTotals.balance_due,
+      });
+      return {
+        ...enr,
+        invoice_summary: invTotals,
+        payment_access: access,
+      };
+    });
+
+    const invs = invoices;
     const totalAmount = invs.reduce((s, r) => s + Number(r.total_amount || 0), 0);
     const amountPaid = invs.reduce((s, r) => s + Number(r.amount_paid || 0), 0);
     const balanceDue = Math.max(0, invs.reduce((s, r) => s + Number(r.balance_due || 0), 0));
@@ -145,6 +185,8 @@ async function loadSchedulerContext(dateStr, user) {
     }
     paymentSummary = {
       has_invoice: invs.length > 0,
+      latest_invoice_id: invs[0]?.id || null,
+      latest_invoice_number: invs[0]?.invoice_number || null,
       total_amount: Number(totalAmount.toFixed(2)),
       amount_paid: Number(amountPaid.toFixed(2)),
       balance_due: Number(balanceDue.toFixed(2)),
@@ -160,6 +202,7 @@ async function loadSchedulerContext(dateStr, user) {
     learner: learnerRes.data,
     enrollments,
     enrollment: enrollments[0] || null,
+    invoices,
     paymentSummary,
   };
 }
@@ -281,6 +324,21 @@ schedulingRoutes.get("/slots", async (req, res, next) => {
             extra_lesson_fee_inr: env.extraLessonFeeInr,
             allowed_vehicle_kinds: allowedVehicleKinds,
             allowed_presets: allowedPresets,
+            active_payment_access: matchingEnrollment?.payment_access || computeLessonPaymentAccess({
+              totalLessons: 0,
+              usedLessons: 0,
+              totalAmount: ctx.paymentSummary?.total_amount || 0,
+              amountPaid: ctx.paymentSummary?.amount_paid || 0,
+              balanceDue: ctx.paymentSummary?.balance_due || 0,
+            }),
+            active_invoice_summary: matchingEnrollment?.invoice_summary || {
+              invoice_id: ctx.paymentSummary?.latest_invoice_id || null,
+              invoice_number: ctx.paymentSummary?.latest_invoice_number || null,
+              total_amount: ctx.paymentSummary?.total_amount || 0,
+              amount_paid: ctx.paymentSummary?.amount_paid || 0,
+              balance_due: ctx.paymentSummary?.balance_due || 0,
+              has_invoice: Boolean(ctx.paymentSummary?.has_invoice),
+            },
             enrolled_courses: ctx.enrollments.map((e) => ({
               enrollment_id: e.id,
               course_id: e.course?.id || null,
@@ -291,6 +349,8 @@ schedulingRoutes.get("/slots", async (req, res, next) => {
               lessons_remaining: Number(e.lessons_remaining || 0),
               lessons_completed: Number(e.lessons_completed || 0),
               total_lessons: Number(e.total_lessons || 0),
+              payment_access: e.payment_access,
+              invoice_summary: e.invoice_summary,
             })),
             payment_summary: ctx.paymentSummary,
           }
@@ -342,6 +402,24 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
 
     const matchingEnrollment =
       ctx.enrollments.find((e) => e.course?.vehicle_kind === payload.vehicle_kind) || ctx.enrollment;
+
+    // 0b. MANDATORY PAYMENT GATE: Learner MUST pay before booking; partial payment unlocks pro-rata lessons only.
+    if (!matchingEnrollment) {
+      throw new AppError(
+        402,
+        "Please select a course and make at least a partial payment before booking lessons.",
+        "PAYMENT_REQUIRED"
+      );
+    }
+    const access = matchingEnrollment.payment_access;
+    if (!access || !access.can_book) {
+      throw new AppError(
+        402,
+        access?.block_message ||
+          "Payment is required before booking lessons. Pay partially (50% min) or in full to unlock your lessons.",
+        access?.block_reason || "PAYMENT_REQUIRED"
+      );
+    }
 
     // 1. Validate pickup address if home pickup requested
     const resolvedPickupAddress = payload.pickup_required

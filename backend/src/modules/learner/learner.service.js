@@ -2,6 +2,11 @@
 import { env } from "../../config/env.js";
 import { supabase } from "../../config/supabase.js";
 import { calculateGstInvoice, isLateCancellation } from "../../utils/businessRules.js";
+import {
+  CONSUMING_LESSON_STATUSES,
+  computeLessonPaymentAccess,
+  resolveInvoiceTotalsForEnrollment,
+} from "../../utils/paymentAccess.js";
 import { buildQuotationPdfBuffer } from "../../utils/quotationPdf.js";
 import { AppError } from "../../utils/response.js";
 import { wsManager } from "../../utils/websocket.js";
@@ -38,7 +43,7 @@ export async function getDashboardSummary(user) {
   if (error) throw new AppError(500, error.message, "DB_ERROR");
   if (!learner) throw new AppError(404, "Learner profile not found", "NOT_FOUND");
 
-  const [enrollmentsRes, invoicesRes, licenceRes, coursesRes] = await Promise.all([
+  const [enrollmentsRes, invoicesRes, licenceRes, coursesRes, usedLessonsRes] = await Promise.all([
     supabase
       .from("enrollments")
       .select(`
@@ -54,7 +59,7 @@ export async function getDashboardSummary(user) {
       .order("created_at", { ascending: true }),
     supabase
       .from("invoices")
-      .select("id, invoice_number, school_fee, cgst_amount, sgst_amount, govt_rto_fee, total_amount, amount_paid, balance_due, status, due_date")
+      .select("id, invoice_number, enrollment_id, school_fee, cgst_amount, sgst_amount, govt_rto_fee, total_amount, amount_paid, balance_due, status, due_date")
       .eq("learner_id", learner.id)
       .order("created_at", { ascending: false }),
     supabase.from("licence_applications").select("stage").eq("learner_id", learner.id).limit(1).maybeSingle(),
@@ -63,6 +68,11 @@ export async function getDashboardSummary(user) {
       .select("id, code, name, vehicle_kind, school_fee, govt_rto_fee, total_lessons, lesson_duration_mins, includes_pickup, includes_theory, simulator_sessions, includes_licence_support, description")
       .eq("is_active", true)
       .order("school_fee", { ascending: true }),
+    supabase
+      .from("lessons")
+      .select("enrollment_id, status")
+      .eq("learner_id", learner.id)
+      .in("status", CONSUMING_LESSON_STATUSES),
   ]);
 
   const activeEnrollments = enrollmentsRes.data || [];
@@ -70,22 +80,43 @@ export async function getDashboardSummary(user) {
   const gstRate = Number(env.gstRatePercent || 18);
   const halfGst = gstRate / 2;
 
-  const enrolledCourses = activeEnrollments.map((enr) => ({
-    enrollment_id: enr.id,
-    status: enr.status,
-    total_lessons: enr.total_lessons,
-    lessons_completed: enr.lessons_completed,
-    lessons_remaining: enr.lessons_remaining,
-    extra_lessons_taken: enr.extra_lessons_taken || 0,
-    start_date: enr.start_date,
-    course: enr.course
-      ? {
-          ...enr.course,
-          school_fee: Number(enr.course.school_fee || 0),
-          govt_rto_fee: Number(enr.course.govt_rto_fee || 0),
-        }
-      : null,
-  }));
+  const usedByEnrollment = new Map();
+  for (const l of usedLessonsRes.data || []) {
+    if (!l.enrollment_id) continue;
+    usedByEnrollment.set(l.enrollment_id, (usedByEnrollment.get(l.enrollment_id) || 0) + 1);
+  }
+
+  const enrolledCourses = activeEnrollments.map((enr) => {
+    const invTotals = resolveInvoiceTotalsForEnrollment(enr.id, invoices);
+    const usedCount = Math.max(
+      usedByEnrollment.get(enr.id) || 0,
+      Number(enr.lessons_completed || 0)
+    );
+    const paymentAccess = computeLessonPaymentAccess({
+      totalLessons: enr.total_lessons,
+      usedLessons: usedCount,
+      totalAmount: invTotals.total_amount,
+      amountPaid: invTotals.amount_paid,
+      balanceDue: invTotals.balance_due,
+    });
+    return {
+      enrollment_id: enr.id,
+      status: enr.status,
+      total_lessons: enr.total_lessons,
+      lessons_completed: enr.lessons_completed,
+      lessons_remaining: enr.lessons_remaining,
+      extra_lessons_taken: enr.extra_lessons_taken || 0,
+      start_date: enr.start_date,
+      payment_access: paymentAccess,
+      course: enr.course
+        ? {
+            ...enr.course,
+            school_fee: Number(enr.course.school_fee || 0),
+            govt_rto_fee: Number(enr.course.govt_rto_fee || 0),
+          }
+        : null,
+    };
+  });
 
   const allowedVehicleKinds = Array.from(
     new Set(
@@ -1229,7 +1260,7 @@ export async function bookLearnerLesson(user, payload) {
 
   const learner = await requireLearner(user, "id, pickup_address");
 
-  const [instructorRes, vehicleRes, enrollmentRes] = await Promise.all([
+  const [instructorRes, vehicleRes, enrollmentRes, invRes, usedRes] = await Promise.all([
     supabase
       .from("instructors")
       .select("id, user_id, is_on_leave")
@@ -1242,11 +1273,43 @@ export async function bookLearnerLesson(user, payload) {
       .maybeSingle(),
     supabase
       .from("enrollments")
-      .select("id, lessons_remaining")
+      .select("id, total_lessons, lessons_completed, lessons_remaining")
       .eq("learner_id", learner.id)
       .eq("status", "ACTIVE")
       .maybeSingle(),
+    supabase
+      .from("invoices")
+      .select("id, enrollment_id, total_amount, amount_paid, balance_due")
+      .eq("learner_id", learner.id),
+    supabase
+      .from("lessons")
+      .select("enrollment_id, status")
+      .eq("learner_id", learner.id)
+      .in("status", CONSUMING_LESSON_STATUSES),
   ]);
+
+  if (!enrollmentRes.data) {
+    throw new AppError(
+      402,
+      "Please select a course and make a payment before booking lessons.",
+      "PAYMENT_REQUIRED"
+    );
+  }
+  const invTotals = resolveInvoiceTotalsForEnrollment(enrollmentRes.data.id, invRes.data || []);
+  const usedCount = Math.max(
+    (usedRes.data || []).filter((l) => l.enrollment_id === enrollmentRes.data.id).length,
+    Number(enrollmentRes.data.lessons_completed || 0)
+  );
+  const access = computeLessonPaymentAccess({
+    totalLessons: enrollmentRes.data.total_lessons,
+    usedLessons: usedCount,
+    totalAmount: invTotals.total_amount,
+    amountPaid: invTotals.amount_paid,
+    balanceDue: invTotals.balance_due,
+  });
+  if (!access.can_book) {
+    throw new AppError(402, access.block_message, access.block_reason || "PAYMENT_REQUIRED");
+  }
 
   if (instructorRes.error) throw new AppError(500, instructorRes.error.message, "DB_ERROR");
   if (!instructorRes.data) throw new AppError(404, "Instructor not found", "NOT_FOUND");
