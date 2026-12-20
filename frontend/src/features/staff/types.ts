@@ -264,8 +264,12 @@ export interface AdmissionEnrollmentItem {
 export interface AdmissionsOverview {
   enquiries: AdmissionEnquiryItem[];
   enrollments: AdmissionEnrollmentItem[];
-  learners: StaffLearnerOption[];
+  learners: (StaffLearnerOption & {
+    source?: string | null;
+    interested_course_id?: string | null;
+  })[];
   courses: StaffCourseOption[];
+  pending_conversion_count?: number;
 }
 
 export interface CreateAdmissionInput {

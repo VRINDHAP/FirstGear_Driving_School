@@ -10,6 +10,7 @@ export function EnquiryForm() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [gender, setGender] = useState<"FEMALE" | "MALE" | "OTHER">("OTHER");
   const [courseCode, setCourseCode] = useState<CourseCode>("CAR_LICENCE");
   const [timeSlot, setTimeSlot] = useState("Morning (6 AM – 12 PM)");
   const [wantsTrial, setWantsTrial] = useState(false);
@@ -34,6 +35,7 @@ export function EnquiryForm() {
           full_name: fullName.trim(),
           phone: phone.trim(),
           email: email.trim(),
+          gender,
           course_code: courseCode,
           preferred_time_slot: timeSlot,
           wants_trial_first: wantsTrial,
@@ -47,6 +49,7 @@ export function EnquiryForm() {
       setFullName("");
       setPhone("");
       setEmail("");
+      setGender("OTHER");
       setPickupAddress("");
       setNotes("");
       setWantsTrial(false);
@@ -165,6 +168,33 @@ export function EnquiryForm() {
             <option value="Afternoon (12 PM – 4 PM)">Afternoon (12 PM – 4 PM)</option>
             <option value="Evening (4 PM – 8 PM)">Evening (4 PM – 8 PM)</option>
           </select>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <span className="block text-xs font-semibold text-zinc-700">Gender</span>
+        <div className="grid max-w-xs grid-cols-3 gap-1.5 rounded-lg bg-zinc-100 p-1">
+          {(
+            [
+              { value: "FEMALE", label: "Female" },
+              { value: "MALE", label: "Male" },
+              { value: "OTHER", label: "Other" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setGender(opt.value)}
+              aria-pressed={gender === opt.value}
+              className={`fg-press h-8 rounded-md text-xs font-medium transition-colors ${
+                gender === opt.value
+                  ? "bg-zinc-950 text-white"
+                  : "text-zinc-600 hover:text-zinc-950"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
 

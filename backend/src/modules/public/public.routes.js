@@ -13,6 +13,7 @@ const enquirySchema = z.object({
   full_name: z.string().trim().min(2, "Please enter your name").max(150),
   phone: z.string().trim().min(10, "Please enter a valid 10-digit phone number").max(20),
   email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]).default("OTHER"),
   course_code: z
     .enum(["TWO_WHEELER", "CAR_LEARNER", "CAR_LICENCE", "REFRESHER"])
     .default("CAR_LEARNER"),
@@ -53,6 +54,7 @@ publicRoutes.post("/enquiries", async (req, res, next) => {
         full_name: input.full_name,
         phone: normPhone,
         email: normEmail,
+        gender: input.gender,
         source: "WEBSITE",
         interested_course_id: course?.id || null,
         vehicle_kind: course?.vehicle_kind || (input.course_code === "TWO_WHEELER" ? "SCOOTER" : "CAR"),
@@ -64,7 +66,7 @@ publicRoutes.post("/enquiries", async (req, res, next) => {
         notes: input.notes || null,
         status: "NEW",
       })
-      .select("id, full_name, phone, status, created_at")
+      .select("id, full_name, phone, gender, status, created_at")
       .single();
 
     if (error) {

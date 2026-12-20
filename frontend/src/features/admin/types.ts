@@ -366,6 +366,7 @@ export interface AdminEnquiryItem {
   full_name: string;
   phone: string;
   email: string | null;
+  gender?: "MALE" | "FEMALE" | "OTHER";
   source: EnquirySource;
   course_name: string;
   vehicle_kind: VehicleKind;

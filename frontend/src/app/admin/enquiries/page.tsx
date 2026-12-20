@@ -209,7 +209,10 @@ export default function AdminEnquiriesPage() {
                   <tr key={enq.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
                       <p className="font-medium text-slate-900">{enq.full_name}</p>
-                      <p className="text-xs text-slate-500">{enq.phone}</p>
+                      <p className="text-xs text-slate-500">
+                        {enq.phone}
+                        {enq.gender && enq.gender !== "OTHER" ? ` • ${enq.gender.charAt(0) + enq.gender.slice(1).toLowerCase()}` : ""}
+                      </p>
                     </td>
                     <td className="px-5 py-3.5">
                       <Badge

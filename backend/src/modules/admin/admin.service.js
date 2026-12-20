@@ -984,7 +984,7 @@ export async function listEnquiries({ status = "all", source = "all", search = "
   let query = supabase
     .from("enquiries")
     .select(
-      "id, full_name, phone, email, source, vehicle_kind, has_existing_ll, preferred_time_slot, needs_pickup, prefers_female_instructor, wants_trial_first, status, follow_up_date, notes, assigned_staff_id, converted_learner_id, created_at, updated_at, course:courses(id, name, code), assigned_staff:users(id, full_name)"
+      "id, full_name, phone, email, gender, source, vehicle_kind, has_existing_ll, preferred_time_slot, needs_pickup, prefers_female_instructor, wants_trial_first, status, follow_up_date, notes, assigned_staff_id, converted_learner_id, created_at, updated_at, course:courses(id, name, code), assigned_staff:users(id, full_name)"
     )
     .order("created_at", { ascending: false });
 
@@ -1013,6 +1013,7 @@ export async function listEnquiries({ status = "all", source = "all", search = "
       full_name: e.full_name,
       phone: e.phone,
       email: e.email,
+      gender: e.gender || "OTHER",
       source: e.source,
       course_name: e.course?.name || "Undecided",
       vehicle_kind: e.vehicle_kind,

@@ -629,17 +629,40 @@ export async function getAdmissionsOverview() {
   if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
   if (coursesRes.error) throw new AppError(500, coursesRes.error.message, "DB_ERROR");
 
-  const learners = (learnersRes.data || []).map((row) => ({
-    id: row.id,
-    full_name: row.user?.full_name || "Unknown",
-    phone: row.user?.phone || "",
-  }));
+  const convertedEnquiries = (enquiriesRes.data || []).filter(
+    (e) => e.status === "CONVERTED" && Boolean(e.converted_learner_id)
+  );
+  const convertedLearnerMap = new Map();
+  for (const e of convertedEnquiries) {
+    if (!convertedLearnerMap.has(e.converted_learner_id)) {
+      convertedLearnerMap.set(e.converted_learner_id, e);
+    }
+  }
+
+  const pendingConversionCount = (enquiriesRes.data || []).filter(
+    (e) => e.status !== "CONVERTED" && e.status !== "LOST"
+  ).length;
+
+  // ONLY learners who were converted from an enquiry are eligible for new admission.
+  const learners = (learnersRes.data || [])
+    .filter((row) => convertedLearnerMap.has(row.id))
+    .map((row) => {
+      const enq = convertedLearnerMap.get(row.id);
+      return {
+        id: row.id,
+        full_name: row.user?.full_name || "Unknown",
+        phone: row.user?.phone || "",
+        source: enq?.source || null,
+        interested_course_id: enq?.interested_course_id || null,
+      };
+    });
 
   return {
     enquiries: enquiriesRes.data || [],
     enrollments: enrollmentsRes.data || [],
     learners,
     courses: coursesRes.data || [],
+    pending_conversion_count: pendingConversionCount,
   };
 }
 
@@ -658,6 +681,24 @@ export async function createAdmission({
 
   if (learnerRes.error) throwLearnerDbError(learnerRes.error);
   if (!learnerRes.data) throw new AppError(404, "Learner not found.", "NOT_FOUND");
+
+  // Enforce: Only people converted from an enquiry can be admitted here.
+  const convertedCheck = await supabase
+    .from("enquiries")
+    .select("id")
+    .eq("status", "CONVERTED")
+    .eq("converted_learner_id", learner_id)
+    .limit(1)
+    .maybeSingle();
+
+  if (convertedCheck.error) throw new AppError(500, convertedCheck.error.message, "DB_ERROR");
+  if (!convertedCheck.data) {
+    throw new AppError(
+      403,
+      "Only enquiries converted to a learner can be admitted here. Convert the enquiry first from the Enquiries page.",
+      "LEARNER_NOT_CONVERTED"
+    );
+  }
 
   // Check course exists.
   const courseRes = await supabase
