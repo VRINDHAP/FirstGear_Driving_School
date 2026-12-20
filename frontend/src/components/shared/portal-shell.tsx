@@ -40,6 +40,9 @@ interface PortalShellProps {
   portalTitle: string;
   portalBadge: string;
   navItems: PortalNavItem[];
+  /** Optional profile route rendered in the top-right corner next to Sign out (removed from sidebar menu). */
+  profileHref?: string;
+  profileLabel?: string;
   /** Optional callback triggered on menu hover/focus to prefetch TanStack Query data. */
   onPrefetchRoute?: (href: string) => void;
   children: React.ReactNode;
@@ -70,6 +73,8 @@ export function PortalShell({
   portalTitle,
   portalBadge,
   navItems,
+  profileHref,
+  profileLabel = "Profile",
   onPrefetchRoute,
   children,
 }: PortalShellProps) {
@@ -81,20 +86,28 @@ export function PortalShell({
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState("");
 
+  const isProfileActive = Boolean(profileHref && pathname === profileHref);
+
   const activeItem = useMemo(
-    () => navItems.find((item) => pathname === item.href) ?? navItems[0],
-    [navItems, pathname]
+    () =>
+      isProfileActive && profileHref
+        ? { label: profileLabel, href: profileHref }
+        : (navItems.find((item) => pathname === item.href) ?? navItems[0]),
+    [isProfileActive, navItems, pathname, profileHref, profileLabel]
   );
 
   const filteredItems = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
-    if (!q) return navItems;
-    return navItems.filter(
+    const allItems = profileHref
+      ? [...navItems, { label: profileLabel, href: profileHref }]
+      : navItems;
+    if (!q) return allItems;
+    return allItems.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         (item.description && item.description.toLowerCase().includes(q))
     );
-  }, [navItems, quickQuery]);
+  }, [navItems, profileHref, profileLabel, quickQuery]);
 
   // Global Cmd/Ctrl+K shortcut for instant keyboard navigation
   useEffect(() => {
@@ -222,6 +235,25 @@ export function PortalShell({
           </div>
 
           <div className="flex items-center gap-2">
+            {profileHref && (
+              <Link
+                href={profileHref}
+                prefetch={true}
+                onMouseEnter={() => onPrefetchRoute?.(profileHref)}
+                onFocus={() => onPrefetchRoute?.(profileHref)}
+                aria-label={profileLabel}
+                className={cn(
+                  "fg-press inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
+                  isProfileActive
+                    ? "border-zinc-950 bg-zinc-950 text-white"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-950 hover:bg-zinc-950 hover:text-white"
+                )}
+              >
+                <UserCircle2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{profileLabel}</span>
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={handleSignOut}

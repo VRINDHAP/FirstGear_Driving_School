@@ -12,7 +12,6 @@ const INSTRUCTOR_NAV: PortalNavItem[] = [
   { label: "Learners", href: "/instructor/learners", description: "Search history and weak skills" },
   { label: "Breakdowns", href: "/instructor/breakdowns", description: "Report urgent vehicle issues" },
   { label: "My Earnings", href: "/instructor/payroll", description: "Hours taught and monthly pay" },
-  { label: "Profile", href: "/instructor/profile", description: "Account details and password" },
 ];
 
 /**
@@ -72,6 +71,7 @@ export function InstructorShell({ children }: { children: React.ReactNode }) {
       portalTitle="Instructor Portal"
       portalBadge="Tutor"
       navItems={INSTRUCTOR_NAV}
+      profileHref="/instructor/profile"
       onPrefetchRoute={handlePrefetch}
     >
       {children}

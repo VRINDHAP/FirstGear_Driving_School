@@ -10,12 +10,16 @@ const ADMIN_NAV: PortalNavItem[] = [
   { label: "Payments & GST", href: "/admin/payments" },
   { label: "Instructor Payroll", href: "/admin/payroll" },
   { label: "Reports", href: "/admin/reports" },
-  { label: "Profile", href: "/admin/profile" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell portalTitle="Owner / Admin Portal" portalBadge="Admin" navItems={ADMIN_NAV}>
+    <PortalShell
+      portalTitle="Owner / Admin Portal"
+      portalBadge="Admin"
+      navItems={ADMIN_NAV}
+      profileHref="/admin/profile"
+    >
       {children}
     </PortalShell>
   );

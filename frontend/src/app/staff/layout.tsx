@@ -9,12 +9,16 @@ const STAFF_NAV: PortalNavItem[] = [
   { label: "Vehicles", href: "/staff/vehicles" },
   { label: "Licence Tracking", href: "/staff/licence-tracking" },
   { label: "Payments", href: "/staff/payments" },
-  { label: "Profile", href: "/staff/profile" },
 ];
 
 export default function StaffLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell portalTitle="Staff" portalBadge="Office" navItems={STAFF_NAV}>
+    <PortalShell
+      portalTitle="Staff"
+      portalBadge="Office"
+      navItems={STAFF_NAV}
+      profileHref="/staff/profile"
+    >
       {children}
     </PortalShell>
   );
