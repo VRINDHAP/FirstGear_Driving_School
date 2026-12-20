@@ -10,6 +10,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { CardDotPattern } from "@/features/instructor/components/card-svgs";
+import { BrandLogo } from "@/components/shared/brand-logo";
 import { EnquiryForm } from "@/components/shared/enquiry-form";
 import { HomeAuthActions } from "@/components/shared/home-auth-actions";
 
@@ -91,29 +92,7 @@ const STEPS = [
   },
 ];
 
-function BrandLogo() {
-  return (
-    <Link href="/" className="flex items-center gap-2.5">
-      <svg width="30" height="30" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-        <rect width="28" height="28" rx="8" fill="#09090B" />
-        <circle cx="14" cy="14" r="7.5" stroke="#FFFFFF" strokeWidth="1.8" />
-        <circle cx="14" cy="14" r="2" fill="#FFFFFF" />
-        <path
-          d="M6.8 12.6L12 13.6M21.2 12.6L16 13.6M14 16V21.2"
-          stroke="#FFFFFF"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-      </svg>
-      <div className="leading-none">
-        <span className="block text-sm font-bold tracking-tight text-zinc-950">FirstGear</span>
-        <span className="block text-[10px] font-medium uppercase tracking-widest text-zinc-500">
-          Driving School · Pune
-        </span>
-      </div>
-    </Link>
-  );
-}
+
 
 function HeroGraphic() {
   return (
@@ -203,28 +182,17 @@ function HeroGraphic() {
 export default function HomePage() {
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-950">
-      {/* Sticky Minimal Top Nav */}
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-sm">
-        <div className="flex h-16 w-full items-center justify-between px-5 md:px-10">
+      {/* Floating Corner Controls — No Horizontal Bar */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+        <div className="pointer-events-auto">
           <BrandLogo />
-
-          <nav className="hidden items-center gap-7 text-sm font-medium text-zinc-600 md:flex">
-            <a href="#courses" className="hover:text-zinc-950">
-              Courses
-            </a>
-            <a href="#how-it-works" className="hover:text-zinc-950">
-              How it works
-            </a>
-            <a href="#enquire" className="hover:text-zinc-950">
-              Enquire
-            </a>
-          </nav>
-
+        </div>
+        <div className="pointer-events-auto">
           <HomeAuthActions />
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-20 px-5 py-12 md:space-y-24 md:px-10 md:py-20">
+      <main className="mx-auto max-w-6xl space-y-20 px-5 pb-12 pt-24 md:space-y-24 md:px-10 md:pb-20 md:pt-28">
         {/* Hero Section */}
         <section className="grid items-center gap-10 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-7">
@@ -421,6 +389,15 @@ export default function HomePage() {
           <EnquiryForm />
         </section>
       </main>
+
+      {/* Minimal Footer */}
+      <footer className="mt-12 border-t border-zinc-200/80">
+        <div className="flex w-full items-center justify-center px-4 py-6 sm:px-6 lg:px-8">
+          <p className="text-xs leading-relaxed tracking-[0.01em] text-zinc-500">
+            © {new Date().getFullYear()} FirstGear Driving School, Pune (MH-12). All rights reserved.
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

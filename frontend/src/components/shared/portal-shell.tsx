@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { BrandLogo, FirstGearMark } from "@/components/shared/brand-logo";
 import { clearAuthSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -41,23 +42,6 @@ interface PortalShellProps {
   /** Optional callback triggered on menu hover/focus to prefetch TanStack Query data. */
   onPrefetchRoute?: (href: string) => void;
   children: React.ReactNode;
-}
-
-/** Crisp minimal monochrome FirstGear steering mark. */
-function FirstGearMark() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true" className="shrink-0">
-      <rect width="28" height="28" rx="8" fill="#09090B" />
-      <circle cx="14" cy="14" r="7.5" stroke="#FFFFFF" strokeWidth="1.8" />
-      <circle cx="14" cy="14" r="2" fill="#FFFFFF" />
-      <path
-        d="M6.8 12.6L12 13.6M21.2 12.6L16 13.6M14 16V21.2"
-        stroke="#FFFFFF"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
 }
 
 /** Picks a crisp icon automatically from the route path so every portal menu is scannable. */
@@ -145,17 +129,9 @@ export function PortalShell({
     <div className="min-h-screen bg-zinc-100/80 md:flex">
       {/* Desktop Left Navigation Rail */}
       <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-zinc-200 md:bg-white">
-        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
-          <Link href="/" prefetch={true} className="flex items-center gap-2.5">
-            <FirstGearMark />
-            <div>
-              <p className="text-sm font-bold leading-none tracking-tight text-zinc-950">
-                FirstGear
-              </p>
-              <p className="mt-0.5 text-[11px] font-medium text-zinc-500">{portalTitle}</p>
-            </div>
-          </Link>
-          <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-200 px-5 py-4">
+          <BrandLogo href="/" subtitle={portalTitle} compact />
+          <span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-zinc-800">
             {portalBadge}
           </span>
         </div>

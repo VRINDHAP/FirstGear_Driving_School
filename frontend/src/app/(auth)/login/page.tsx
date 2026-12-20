@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
+import { BrandLogo } from "@/components/shared/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLogin } from "@/features/auth/hooks/use-auth";
@@ -32,20 +33,16 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-4">
       <Card className="w-full max-w-md rounded-2xl border-zinc-200 bg-white shadow-sm">
-        <CardHeader className="space-y-1.5 pb-4">
-          <Link
-            href="/"
-            prefetch={true}
-            className="text-xs font-medium text-zinc-500 hover:text-zinc-950"
-          >
-            ← FirstGear Driving School
-          </Link>
-          <CardTitle className="text-2xl font-bold tracking-tight text-zinc-950">
-            Sign in
-          </CardTitle>
-          <CardDescription className="text-sm text-zinc-500">
-            Use your registered email address to sign in to your portal.
-          </CardDescription>
+        <CardHeader className="space-y-3 pb-4">
+          <BrandLogo href="/" subtitle="Driving School · Pune" />
+          <div className="space-y-1 pt-1">
+            <CardTitle className="text-2xl font-bold tracking-[-0.025em] text-zinc-950">
+              Sign in
+            </CardTitle>
+            <CardDescription className="text-sm leading-relaxed text-zinc-500">
+              Use your registered email address to sign in to your portal.
+            </CardDescription>
+          </div>
         </CardHeader>
 
         <CardContent>

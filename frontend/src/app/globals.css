@@ -37,6 +37,21 @@
   body {
     @apply bg-zinc-50 text-zinc-950 antialiased;
     text-rendering: optimizeLegibility;
+    line-height: 1.55;
+    letter-spacing: -0.006em;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.022em;
+    line-height: 1.2;
+  }
+
+  p {
+    line-height: 1.6;
   }
 }
 
