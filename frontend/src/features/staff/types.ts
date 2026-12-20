@@ -325,7 +325,10 @@ export interface StaffLessonItem {
   instructor: {
     id: string;
     shift: string;
-    user: { id: string; full_name: string; phone: string } | null;
+    can_teach_car?: boolean;
+    can_teach_scooter?: boolean;
+    is_on_leave?: boolean;
+    user: { id: string; full_name: string; phone: string; gender?: string } | null;
   } | null;
   vehicle: {
     id: string;
@@ -333,12 +336,13 @@ export interface StaffLessonItem {
     model_name: string;
     registration_no: string;
     vehicle_kind: VehicleKind;
+    status?: string;
   } | null;
   enrollment: {
     id: string;
     status: EnrollmentStatus;
     lessons_remaining: number;
-    course: { name: string; code: string } | null;
+    course: { name: string; code: string; vehicle_kind?: VehicleKind } | null;
   } | null;
 }
 
@@ -350,14 +354,24 @@ export interface TimetableLearnerOption {
   needs_pickup: boolean;
   active_enrollment_id: string | null;
   course_name: string | null;
+  active_enrollments?: {
+    id: string;
+    course_name: string | null;
+    vehicle_kind: VehicleKind | null;
+  }[];
 }
 
 export interface TimetableInstructorOption {
   id: string;
   full_name: string;
   phone: string;
+  gender?: string;
   shift: string;
+  shift_label?: string;
+  can_teach_car: boolean;
+  can_teach_scooter: boolean;
   is_on_leave: boolean;
+  leave_note?: string | null;
 }
 
 export interface TimetableVehicleOption {
@@ -389,23 +403,13 @@ export interface CreateLessonInput {
   pickup_address?: string;
 }
 
-export interface TimetableFilters {
-  date?: string;
-  status?: string;
-  instructor_id?: string;
-  vehicle_id?: string;
-}
-
 export interface UpdateLessonStatusInput {
   status?: LessonStatus;
-  cancellation_reason?: string;
   instructor_id?: string;
   vehicle_id?: string;
-  lesson_kind?: LessonKind;
   start_time?: string;
   duration_mins?: number;
-  pickup_required?: boolean;
-  pickup_address?: string;
+  cancellation_reason?: string;
 }
 
 // ============================================================================

@@ -6,9 +6,14 @@ import {
   AlertTriangle,
   Car,
   CheckCircle2,
+  Plus,
   RefreshCw,
+  Trash2,
   Wrench,
 } from "lucide-react";
+import { AddVehicleModal } from "@/components/shared/add-vehicle-modal";
+import { apiRequest } from "@/lib/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,13 +39,35 @@ function getVehicleBadgeClass(status: VehicleStatus): string {
 }
 
 export default function AdminVehiclesPage() {
+  const queryClient = useQueryClient();
   const { data, isLoading, isError, error, refetch } = useAdminVehicles();
   const statusMutation = useUpdateVehicleStatus();
   const reassignMutation = useReassignBreakdown();
 
   const [logTarget, setLogTarget] = useState<AdminVehicleItem | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [fleetMsg, setFleetMsg] = useState<string | null>(null);
   const [reassignFeedback, setReassignFeedback] = useState<ReassignBreakdownResult | null>(null);
   const [reassignError, setReassignError] = useState<string | null>(null);
+
+  const handleRemoveVehicle = async (v: AdminVehicleItem) => {
+    if (!window.confirm(`Remove ${v.code} (${v.model_name}) from the fleet?`)) return;
+    setReassignError(null);
+    setFleetMsg(null);
+    setRemovingId(v.id);
+    try {
+      await apiRequest(`/vehicles/${v.id}`, { method: "DELETE" });
+      setFleetMsg(`Vehicle ${v.code} removed from fleet.`);
+      await queryClient.invalidateQueries({ queryKey: ["admin", "vehicles"] });
+      await queryClient.invalidateQueries({ queryKey: ["vehicles"] });
+      await queryClient.invalidateQueries({ queryKey: ["scheduling", "slots"] });
+    } catch (err) {
+      setReassignError(err instanceof Error ? err.message : "Could not remove vehicle.");
+    } finally {
+      setRemovingId(null);
+    }
+  };
 
   const handleReassign = (vehicleId: string) => {
     setReassignFeedback(null);
@@ -63,10 +90,24 @@ export default function AdminVehiclesPage() {
             Fleet, Breakdowns &amp; Traffic Fine Trace
           </h1>
           <p className="text-sm text-slate-500">
-            Monitor cars &amp; scooters, log costs, reassign breakdown lessons in 1 click, and trace challans.
+            Monitor cars &amp; scooters, add/remove vehicles, reassign breakdown lessons, and trace challans.
           </p>
         </div>
+        <Button
+          onClick={() => setAddOpen(true)}
+          className="gap-1.5 bg-zinc-950 text-white hover:bg-zinc-800"
+        >
+          <Plus className="h-4 w-4" />
+          Add Vehicle
+        </Button>
       </div>
+
+      {fleetMsg && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{fleetMsg}</span>
+        </div>
+      )}
 
       {isLoading && (
         <div className="space-y-4">
@@ -315,6 +356,16 @@ export default function AdminVehiclesPage() {
                               <Wrench className="h-3.5 w-3.5" />
                               Log
                             </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={removingId === v.id}
+                              onClick={() => void handleRemoveVehicle(v)}
+                              className="gap-1 border-red-200 text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              {removingId === v.id ? "..." : "Remove"}
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -328,6 +379,16 @@ export default function AdminVehiclesPage() {
       )}
 
       <VehicleLogModal vehicle={logTarget} onClose={() => setLogTarget(null)} />
+      <AddVehicleModal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        onCreated={(code) => {
+          setFleetMsg(`Vehicle ${code} added to fleet.`);
+          void queryClient.invalidateQueries({ queryKey: ["admin", "vehicles"] });
+          void queryClient.invalidateQueries({ queryKey: ["vehicles"] });
+          void queryClient.invalidateQueries({ queryKey: ["scheduling", "slots"] });
+        }}
+      />
     </div>
   );
 }

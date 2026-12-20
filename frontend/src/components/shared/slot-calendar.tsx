@@ -40,8 +40,6 @@ interface InstructorOption {
   id: string;
   full_name: string;
   gender: string;
-  shift: string;
-  shift_label: string;
   can_teach_car: boolean;
   can_teach_scooter: boolean;
   is_on_leave: boolean;
@@ -54,8 +52,6 @@ interface FreeInstructor {
   id: string;
   full_name: string;
   gender: string;
-  shift: string;
-  shift_label: string;
 }
 
 interface FreeVehicle {
@@ -181,7 +177,7 @@ function reasonLabel(reason: UnavailableReason): string {
     case "LEARNER_CONFLICT":
       return "Already booked";
     case "OFF_SHIFT":
-      return "Off shift";
+      return "Unavailable";
     case "INSTRUCTOR_BUSY":
       return "Busy";
     case "NO_FEMALE_INSTRUCTOR":
@@ -209,7 +205,6 @@ export function SlotCalendar() {
 
   const [date, setDate] = useState(weekDays[0]);
   const [presetId, setPresetId] = useState<string>("");
-  const [femaleOnly, setFemaleOnly] = useState<boolean | null>(null); // null = use saved profile preference once loaded
   const [selectedInstructorFilter, setSelectedInstructorFilter] = useState<string>("");
 
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
@@ -238,28 +233,24 @@ export function SlotCalendar() {
       date,
       activePresetHint?.kind ?? "auto",
       activePresetHint?.duration ?? 0,
-      femaleOnly === null ? "auto" : femaleOnly,
       selectedInstructorFilter,
     ],
     queryFn: async () => {
       const qs = new URLSearchParams({
         date,
         vehicle_kind: activePresetHint?.kind ?? "CAR",
+        female_only: "false",
       });
       if (activePresetHint?.duration) {
         qs.set("duration_mins", String(activePresetHint.duration));
       }
-      if (femaleOnly !== null) qs.set("female_only", String(femaleOnly));
       if (selectedInstructorFilter) qs.set("instructor_id", selectedInstructorFilter);
       const res = await apiRequest<SlotsResponse>(`/scheduling/slots?${qs.toString()}`);
       return res.data;
     },
   });
 
-  const effectiveFemaleOnly =
-    femaleOnly !== null
-      ? femaleOnly
-      : Boolean(slotsQuery.data?.learner_context?.prefers_female_instructor);
+  const effectiveFemaleOnly = false;
 
   const instructors = slotsQuery.data?.instructors ?? [];
   const slots = slotsQuery.data?.slots ?? [];
@@ -411,11 +402,24 @@ export function SlotCalendar() {
   };
 
   const grouped = useMemo(
-    () => [
-      { key: "MORNING", title: "Morning", range: "6:00 AM – 12:00 PM", items: slots.filter((s) => s.period === "MORNING") },
-      { key: "AFTERNOON", title: "Afternoon", range: "12:00 PM – 4:00 PM", items: slots.filter((s) => s.period === "AFTERNOON") },
-      { key: "EVENING", title: "Evening", range: "4:00 PM – 8:00 PM", items: slots.filter((s) => s.period === "EVENING") },
-    ],
+    () =>
+      [
+        {
+          key: "MORNING",
+          title: "Morning",
+          items: slots.filter((s) => s.period === "MORNING" && (s.available || s.learner_conflict)),
+        },
+        {
+          key: "AFTERNOON",
+          title: "Afternoon",
+          items: slots.filter((s) => s.period === "AFTERNOON" && (s.available || s.learner_conflict)),
+        },
+        {
+          key: "EVENING",
+          title: "Evening",
+          items: slots.filter((s) => s.period === "EVENING" && (s.available || s.learner_conflict)),
+        },
+      ].filter((group) => group.items.length > 0),
     [slots]
   );
 
@@ -672,49 +676,14 @@ export function SlotCalendar() {
 
       {/* Step 2: Direct Instructor Selection */}
       <section className="space-y-3 rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-sm font-bold text-zinc-950">
-              <Users className="h-4 w-4 text-zinc-700" />
-              Choose Instructor
-            </h2>
-            <p className="text-xs text-zinc-500">
-              Filter for woman instructors or pick a specific instructor to see only their open times.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-100 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setFemaleOnly(false);
-                setSelectedInstructorFilter("");
-                setSelectedStart(null);
-              }}
-              aria-pressed={!effectiveFemaleOnly}
-              className={cn(
-                "fg-press rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                !effectiveFemaleOnly ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
-              )}
-            >
-              All Instructors
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFemaleOnly(true);
-                setSelectedStart(null);
-              }}
-              aria-pressed={effectiveFemaleOnly}
-              className={cn(
-                "fg-press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                effectiveFemaleOnly ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
-              )}
-            >
-              <UserCheck className="h-3.5 w-3.5" />
-              Woman Instructors
-            </button>
-          </div>
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-bold text-zinc-950">
+            <Users className="h-4 w-4 text-zinc-700" />
+            Choose Instructor
+          </h2>
+          <p className="text-xs text-zinc-500">
+            Pick your preferred instructor below to view their available times, or leave it on any available instructor.
+          </p>
         </div>
 
         {!slotsQuery.isLoading && eligibleInstructorCount === 0 ? (
@@ -795,7 +764,6 @@ export function SlotCalendar() {
                           : "text-zinc-500"
                     )}
                   >
-                    {inst.shift_label} ·{" "}
                     {[inst.can_teach_car && "Car", inst.can_teach_scooter && "Scooter"]
                       .filter(Boolean)
                       .join(" & ")}
@@ -835,10 +803,10 @@ export function SlotCalendar() {
             </span>
             <span className="inline-flex items-center gap-3">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Available
+                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Available slot
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-zinc-300" /> Unavailable
+                <span className="h-2 w-2 rounded-full bg-amber-400" /> Already booked
               </span>
             </span>
           </div>
@@ -862,13 +830,21 @@ export function SlotCalendar() {
             </div>
           )}
 
+          {!slotsQuery.isLoading && !slotsQuery.isError && grouped.length === 0 && (
+            <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-sm text-zinc-500">
+              No open slots available for this selection on this date. Try another date or instructor.
+            </div>
+          )}
+
           {!slotsQuery.isLoading &&
             !slotsQuery.isError &&
             grouped.map((group) => (
               <section key={group.key} className="space-y-2.5">
                 <div className="flex items-baseline justify-between">
                   <h3 className="text-sm font-bold text-zinc-950">{group.title}</h3>
-                  <span className="text-xs text-zinc-400">{group.range}</span>
+                  <span className="text-xs text-zinc-400 tabular-nums">
+                    {group.items.filter((i) => i.available).length} open
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
@@ -965,7 +941,7 @@ export function SlotCalendar() {
                     {selectedSlot.free_instructors.map((inst) => (
                       <option key={inst.id} value={inst.id}>
                         {inst.full_name}
-                        {inst.gender === "FEMALE" ? " (Woman)" : ""} · {inst.shift_label}
+                        {inst.gender === "FEMALE" ? " (Woman)" : ""}
                       </option>
                     ))}
                   </select>

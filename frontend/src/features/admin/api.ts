@@ -217,7 +217,7 @@ export const adminApi = {
       body: JSON.stringify(payload),
     }),
 
-  regenerateTeamInvite: (userId: string, expiresInHours = 72) =>
+  regenerateTeamInvite: (userId: string, expiresInHours: 4 | 12 | 24 = 24) =>
     apiRequest<{ user_id: string; role: string; token: string; invite_url: string; expires_at: string }>(
       `/admin/invites/${userId}/regenerate`,
       {

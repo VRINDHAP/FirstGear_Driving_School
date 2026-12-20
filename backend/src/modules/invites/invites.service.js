@@ -50,8 +50,11 @@ function makePlaceholderIdentity() {
   };
 }
 
-function signInviteToken(userId, role, jti, expiresInHours = 72) {
-  const hours = Math.min(Math.max(Number(expiresInHours) || 72, 1), 168);
+const ALLOWED_INVITE_HOURS = new Set([4, 12, 24]);
+
+function signInviteToken(userId, role, jti, expiresInHours = 24) {
+  const num = Number(expiresInHours);
+  const hours = ALLOWED_INVITE_HOURS.has(num) ? num : 24;
   const token = jwt.sign(
     {
       sub: userId,
@@ -135,7 +138,7 @@ export async function createTeamInvite({
   can_teach_car = true,
   can_teach_scooter = false,
   hourly_rate = 300,
-  expires_in_hours = 72,
+  expires_in_hours = 24,
   frontendOrigin,
 }) {
   if (!["INSTRUCTOR", "STAFF"].includes(role)) {
@@ -150,23 +153,28 @@ export async function createTeamInvite({
   }
 
   const trimmedEmail = normalizeEmail(email);
+  if (!trimmedEmail || !trimmedEmail.includes("@")) {
+    throw new AppError(
+      400,
+      "Please enter the invitee's email address to lock this one-time link.",
+      "EMAIL_REQUIRED"
+    );
+  }
   const placeholders = makePlaceholderIdentity();
-  const finalEmail = trimmedEmail || placeholders.email;
+  const finalEmail = trimmedEmail;
 
-  if (trimmedEmail) {
-    const { data: existing, error: exErr } = await supabase
-      .from("users")
-      .select("id, is_active, password_hash")
-      .eq("email", trimmedEmail)
-      .maybeSingle();
+  const { data: existing, error: exErr } = await supabase
+    .from("users")
+    .select("id, is_active, password_hash")
+    .eq("email", trimmedEmail)
+    .maybeSingle();
 
-    if (exErr) throw new AppError(500, exErr.message, "DB_ERROR");
-    if (existing) {
-      const msg = isPendingInviteHash(existing.password_hash)
-        ? "A pending invite already exists for this email. Regenerate or revoke it from the pending list."
-        : "An account with this email already exists.";
-      throw new AppError(409, msg, "EMAIL_EXISTS");
-    }
+  if (exErr) throw new AppError(500, exErr.message, "DB_ERROR");
+  if (existing) {
+    const msg = isPendingInviteHash(existing.password_hash)
+      ? "A pending invite already exists for this email. Regenerate or revoke it from the pending list."
+      : "An account with this email already exists.";
+    throw new AppError(409, msg, "EMAIL_EXISTS");
   }
 
   const jti = crypto.randomUUID();
@@ -224,7 +232,7 @@ export async function createTeamInvite({
 }
 
 /** Rotates the invite token immediately, invalidating any previously shared link. */
-export async function regenerateTeamInvite(userId, { expires_in_hours = 72, frontendOrigin } = {}) {
+export async function regenerateTeamInvite(userId, { expires_in_hours = 24, frontendOrigin } = {}) {
   const { data: user, error } = await supabase
     .from("users")
     .select("id, role, email, full_name, is_active, password_hash")

@@ -6,8 +6,10 @@ const STAFF_NAV: PortalNavItem[] = [
   { label: "Admissions", href: "/staff/admissions" },
   { label: "Learners", href: "/staff/learners" },
   { label: "Timetable", href: "/staff/timetable" },
+  { label: "Vehicles", href: "/staff/vehicles" },
   { label: "Licence Tracking", href: "/staff/licence-tracking" },
   { label: "Payments", href: "/staff/payments" },
+  { label: "Profile", href: "/staff/profile" },
 ];
 
 export default function StaffLayout({ children }: { children: React.ReactNode }) {

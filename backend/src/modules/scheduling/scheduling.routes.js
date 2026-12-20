@@ -512,7 +512,11 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
       }
       const [shiftStart, shiftEnd] = SHIFT_WINDOWS[inst.shift] || SHIFT_WINDOWS.FULL_DAY;
       if (startMin < shiftStart || endMin > shiftEnd) {
-        throw new AppError(409, `${inst.user?.full_name || "This instructor"} is off shift at this time.`, "INSTRUCTOR_OFF_SHIFT");
+        throw new AppError(
+          409,
+          `${inst.user?.full_name || "This instructor"} is not available for this slot. Please pick an open slot.`,
+          "INSTRUCTOR_OFF_SHIFT"
+        );
       }
       const busy = ctx.existingLessons.some(
         (l) =>
@@ -682,7 +686,6 @@ schedulingRoutes.post("/assign", async (req, res, next) => {
             id: chosenInstructor.id,
             full_name: chosenInstructor.user?.full_name || "Instructor",
             gender: chosenInstructor.user?.gender || "OTHER",
-            shift: chosenInstructor.shift,
           },
           vehicle: {
             id: chosenVehicle.id,

@@ -840,7 +840,7 @@ export async function getLearnerLessons(user) {
       cancelled_at,
       cancellation_reason,
       vehicles ( id, code, model_name, registration_no, vehicle_kind ),
-      instructors ( id, shift, users ( full_name, phone, gender ) )
+      instructors ( id, users ( full_name, phone, gender ) )
       `
     )
     .eq("learner_id", learner.id)
@@ -1665,15 +1665,9 @@ export async function rescheduleLearnerLesson(user, lessonId, { start_time, dura
   const shiftKey = lesson.instructors?.shift || "FULL_DAY";
   const [shiftStart, shiftEnd] = SHIFT_WINDOWS[shiftKey] || SHIFT_WINDOWS.FULL_DAY;
   if (startMin < shiftStart || endMin > shiftEnd) {
-    const label =
-      shiftKey === "MORNING"
-        ? "Morning (6:00 AM – 1:00 PM)"
-        : shiftKey === "EVENING"
-          ? "Evening (1:00 PM – 8:00 PM)"
-          : "Full Day (6:00 AM – 8:00 PM)";
     throw new AppError(
       409,
-      `Selected time is outside your instructor's shift hours (${label}).`,
+      "This instructor is not available at the selected time. Please choose another available slot.",
       "INSTRUCTOR_OFF_SHIFT"
     );
   }

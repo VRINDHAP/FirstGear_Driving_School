@@ -384,7 +384,7 @@ const ALLOWED_LESSON_STATUSES = [
 ];
 
 // GET /api/v1/staff/timetable
-// Supports optional ?date=YYYY-MM-DD, ?status=..., ?instructor_id=..., ?vehicle_id=...
+// Supports optional ?date=YYYY-MM-DD, ?status=..., and ?instructor_id=...
 export async function listTimetable(req, res, next) {
   try {
     const date = typeof req.query.date === "string" ? req.query.date.trim() : "";
@@ -392,8 +392,6 @@ export async function listTimetable(req, res, next) {
       typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
     const instructorId =
       typeof req.query.instructor_id === "string" ? req.query.instructor_id.trim() : "";
-    const vehicleId =
-      typeof req.query.vehicle_id === "string" ? req.query.vehicle_id.trim() : "";
 
     if (date !== "" && !isValidCalendarDate(date)) {
       throw new AppError(
@@ -406,12 +404,7 @@ export async function listTimetable(req, res, next) {
       throw new AppError(400, "Invalid lesson status filter.", "VALIDATION_ERROR");
     }
 
-    const data = await getTimetable({
-      date,
-      status,
-      instructor_id: instructorId,
-      vehicle_id: vehicleId,
-    });
+    const data = await getTimetable({ date, status, instructorId });
     return sendSuccess(res, data, "Timetable fetched successfully");
   } catch (err) {
     return next(err);
@@ -463,7 +456,7 @@ export async function addLesson(req, res, next) {
 }
 
 // PATCH /api/v1/staff/timetable/:id
-// Supports updating status, cancellation reason, reassigning instructor/vehicle, or rescheduling.
+// Supports updating lesson status, reassigning instructor/vehicle, or adjusting time/duration.
 export async function editLesson(req, res, next) {
   try {
     const lessonId = req.params.id;
@@ -475,60 +468,36 @@ export async function editLesson(req, res, next) {
 
     const payload = {};
 
-    if (Object.prototype.hasOwnProperty.call(body, "status")) {
-      const status = String(body.status || "").trim().toUpperCase();
+    if (body.status !== undefined && String(body.status).trim() !== "") {
+      const status = String(body.status).trim().toUpperCase();
       if (!ALLOWED_LESSON_STATUSES.includes(status)) {
         throw new AppError(400, "Invalid lesson status.", "VALIDATION_ERROR");
       }
       payload.status = status;
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "cancellation_reason")) {
-      payload.cancellation_reason = body.cancellation_reason || "";
+    if (body.instructor_id !== undefined && String(body.instructor_id).trim() !== "") {
+      payload.instructor_id = String(body.instructor_id).trim();
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "instructor_id")) {
-      const val = String(body.instructor_id || "").trim();
-      if (val === "") {
-        throw new AppError(400, "Instructor ID cannot be empty.", "VALIDATION_ERROR");
-      }
-      payload.instructor_id = val;
+    if (body.vehicle_id !== undefined && String(body.vehicle_id).trim() !== "") {
+      payload.vehicle_id = String(body.vehicle_id).trim();
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "vehicle_id")) {
-      const val = String(body.vehicle_id || "").trim();
-      if (val === "") {
-        throw new AppError(400, "Vehicle ID cannot be empty.", "VALIDATION_ERROR");
-      }
-      payload.vehicle_id = val;
+    if (body.start_time !== undefined && String(body.start_time).trim() !== "") {
+      payload.start_time = String(body.start_time).trim();
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "lesson_kind")) {
-      const kind = String(body.lesson_kind || "").trim().toUpperCase();
-      if (!ALLOWED_LESSON_KINDS.includes(kind)) {
-        throw new AppError(400, "Invalid lesson type.", "VALIDATION_ERROR");
-      }
-      payload.lesson_kind = kind;
-    }
-
-    if (Object.prototype.hasOwnProperty.call(body, "start_time")) {
-      payload.start_time = String(body.start_time || "").trim();
-    }
-
-    if (Object.prototype.hasOwnProperty.call(body, "duration_mins")) {
+    if (body.duration_mins !== undefined && body.duration_mins !== "") {
       payload.duration_mins = Number(body.duration_mins);
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "pickup_required")) {
-      payload.pickup_required = Boolean(body.pickup_required);
-    }
-
-    if (Object.prototype.hasOwnProperty.call(body, "pickup_address")) {
-      payload.pickup_address = body.pickup_address || "";
+    if (body.cancellation_reason !== undefined) {
+      payload.cancellation_reason = String(body.cancellation_reason || "");
     }
 
     if (Object.keys(payload).length === 0) {
-      throw new AppError(400, "No valid lesson fields provided to update.", "VALIDATION_ERROR");
+      throw new AppError(400, "Provide at least one field to update.", "VALIDATION_ERROR");
     }
 
     const updated = await updateLessonStatus(lessonId, payload);

@@ -90,6 +90,18 @@ describe("direct booking edge cases", () => {
     const leaveRow = res.instructors.find((i) => i.id === "inst-on-leave");
     assert.equal(leaveRow.eligible, false);
     assert.equal(leaveRow.disabled_reason, "On leave");
+
+    // Learners must never see an instructor's full shift/available window — only slots.
+    for (const inst of res.instructors) {
+      assert.equal("shift" in inst, false, "instructor directory must not expose shift");
+      assert.equal("shift_label" in inst, false, "instructor directory must not expose shift_label");
+    }
+    for (const slot of res.slots) {
+      for (const fi of slot.free_instructors) {
+        assert.equal("shift" in fi, false, "free_instructors must not expose shift");
+        assert.equal("shift_label" in fi, false, "free_instructors must not expose shift_label");
+      }
+    }
   });
 
   it("strictly filters to woman instructors and never falls back to a male instructor", () => {

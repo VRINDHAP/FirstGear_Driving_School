@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   Search,
+  UserCircle2,
   UserPlus,
   Users,
   Wallet,
@@ -57,7 +58,8 @@ function iconForHref(href: string): LucideIcon {
   if (path.includes("payroll")) return Wallet;
   if (path.includes("payment")) return CreditCard;
   if (path.includes("enquir") || path.includes("admission")) return UserPlus;
-  if (path.includes("learner") || path.includes("profile")) return Users;
+  if (path.includes("profile")) return UserCircle2;
+  if (path.includes("learner")) return Users;
   if (path.includes("quiz")) return BookOpen;
   if (path.includes("attendance")) return CheckSquare;
   if (path.includes("report")) return BarChart3;

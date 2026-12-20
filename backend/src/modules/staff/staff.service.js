@@ -5,6 +5,12 @@ import { supabase } from "../../config/supabase.js";
 import { calculateGstInvoice, computeLicenceDates } from "../../utils/businessRules.js";
 import { assertUniquePaymentReference } from "../../utils/paymentValidation.js";
 import { AppError } from "../../utils/response.js";
+import {
+  formatShiftLabel,
+  isActiveTeachingInstructor,
+  validateLessonSlotConstraints,
+} from "../../utils/slotScheduler.js";
+import { getIstDayRange, parseIstDateTime } from "../../utils/time.js";
 import { wsManager } from "../../utils/websocket.js";
 
 // Existing dashboard summary function (counts for the Staff Dashboard page).
@@ -843,44 +849,118 @@ export async function updateAdmissionStatus(enrollmentId, status) {
 // ============================================================================
 // 6. TIMETABLE MODULE (List, Create Lesson Slot, Update Lesson Status)
 // ============================================================================
-export async function getTimetable({
-  date = "",
-  status = "",
-  instructor_id = "",
-  vehicle_id = "",
-} = {}) {
+const TIMETABLE_LESSON_SELECT = `
+  id, enrollment_id, learner_id, instructor_id, vehicle_id,
+  lesson_kind, status, start_time, end_time, duration_mins,
+  pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
+  cancelled_at, cancellation_reason, created_at, updated_at,
+  learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
+  instructor:instructors(id, user_id, shift, can_teach_car, can_teach_scooter, is_on_leave, user:users!instructors_user_id_fkey(id, full_name, phone, gender)),
+  vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind, status),
+  enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code, vehicle_kind))
+`;
+
+async function assertNoLearnerOverlap({ learnerId, startIso, endIso, excludeLessonId = null }) {
+  let query = supabase
+    .from("lessons")
+    .select("id, start_time, end_time")
+    .eq("learner_id", learnerId)
+    .in("status", ["SCHEDULED", "IN_PROGRESS"])
+    .lt("start_time", endIso)
+    .gt("end_time", startIso);
+
+  if (excludeLessonId) {
+    query = query.neq("id", excludeLessonId);
+  }
+
+  const { data: conflicts, error } = await query.limit(1);
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (conflicts && conflicts.length > 0) {
+    throw new AppError(
+      409,
+      "This learner already has another lesson booked during the selected time slot.",
+      "LEARNER_CONFLICT"
+    );
+  }
+}
+
+async function fetchAssignmentEntities({ instructorId, vehicleId, learnerId = null }) {
+  const queries = [
+    supabase
+      .from("instructors")
+      .select(
+        "id, user_id, staff_kind, shift, can_teach_car, can_teach_scooter, is_on_leave, user:users!instructors_user_id_fkey(id, full_name, phone, is_active)"
+      )
+      .eq("id", instructorId)
+      .maybeSingle(),
+    supabase
+      .from("vehicles")
+      .select("id, code, model_name, registration_no, vehicle_kind, status")
+      .eq("id", vehicleId)
+      .maybeSingle(),
+  ];
+
+  if (learnerId) {
+    queries.push(
+      supabase
+        .from("learners")
+        .select("id, user_id")
+        .eq("id", learnerId)
+        .maybeSingle()
+    );
+  }
+
+  const [instRes, vehRes, learnerRes] = await Promise.all(queries);
+  if (instRes.error) {
+    if (instRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid instructor ID.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, instRes.error.message, "DB_ERROR");
+  }
+  if (vehRes.error) {
+    if (vehRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid vehicle ID.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, vehRes.error.message, "DB_ERROR");
+  }
+  if (learnerRes?.error) {
+    if (learnerRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid learner ID.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, learnerRes.error.message, "DB_ERROR");
+  }
+  if (learnerId && !learnerRes?.data) {
+    throw new AppError(404, "Learner not found.", "NOT_FOUND");
+  }
+
+  return {
+    instructor: instRes.data || null,
+    vehicle: vehRes.data || null,
+    learner: learnerRes?.data || null,
+  };
+}
+
+export async function getTimetable({ date = "", status = "", instructorId = "" } = {}) {
   let lessonsQuery = supabase
     .from("lessons")
-    .select(
-      `
-      id, enrollment_id, learner_id, instructor_id, vehicle_id,
-      lesson_kind, status, start_time, end_time, duration_mins,
-      pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
-      cancelled_at, cancellation_reason, created_at, updated_at,
-      learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
-      instructor:instructors(id, shift, user:users!instructors_user_id_fkey(id, full_name, phone)),
-      vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
-      enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code))
-      `
-    )
+    .select(TIMETABLE_LESSON_SELECT)
     .order("start_time", { ascending: true });
 
   if (date !== "") {
-    const startOfDay = `${date}T00:00:00.000Z`;
-    const endOfDay = `${date}T23:59:59.999Z`;
-    lessonsQuery = lessonsQuery.gte("start_time", startOfDay).lte("start_time", endOfDay);
+    // Use exact IST calendar-day bounds so early-morning lessons (00:00–05:29 IST) match the right day.
+    const noonIstUtc = parseIstDateTime(`${date}T12:00`);
+    const dayRange = getIstDayRange(noonIstUtc);
+    lessonsQuery = lessonsQuery
+      .gte("start_time", dayRange.start.toISOString())
+      .lt("start_time", dayRange.end.toISOString());
   }
 
   if (status !== "" && status !== "ALL") {
     lessonsQuery = lessonsQuery.eq("status", status);
   }
 
-  if (instructor_id !== "") {
-    lessonsQuery = lessonsQuery.eq("instructor_id", instructor_id);
-  }
-
-  if (vehicle_id !== "") {
-    lessonsQuery = lessonsQuery.eq("vehicle_id", vehicle_id);
+  if (instructorId !== "" && instructorId !== "ALL") {
+    lessonsQuery = lessonsQuery.eq("instructor_id", instructorId);
   }
 
   const [lessonsRes, learnersRes, instructorsRes, vehiclesRes] = await Promise.all([
@@ -888,12 +968,14 @@ export async function getTimetable({
     supabase
       .from("learners")
       .select(
-        "id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(full_name, phone), enrollments(id, status, course:courses(name))"
+        "id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(full_name, phone), enrollments(id, status, course:courses(name, vehicle_kind))"
       )
       .order("created_at", { ascending: false }),
     supabase
       .from("instructors")
-      .select("id, staff_kind, shift, is_on_leave, user:users!instructors_user_id_fkey(full_name, phone)")
+      .select(
+        "id, staff_kind, shift, can_teach_car, can_teach_scooter, is_on_leave, leave_note, user:users!instructors_user_id_fkey(id, full_name, phone, gender, is_active)"
+      )
       .eq("staff_kind", "INSTRUCTOR")
       .order("created_at", { ascending: true }),
     supabase
@@ -902,18 +984,20 @@ export async function getTimetable({
       .order("code", { ascending: true }),
   ]);
 
-  if (lessonsRes.error) {
-    if (lessonsRes.error.code === "22P02") {
-      throw new AppError(400, "Invalid filter ID format.", "VALIDATION_ERROR");
-    }
-    throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
-  }
+  if (lessonsRes.error) throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
   if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
   if (instructorsRes.error) throw new AppError(500, instructorsRes.error.message, "DB_ERROR");
   if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
 
   const learners = (learnersRes.data || []).map((row) => {
-    const activeEnrollment = (row.enrollments || []).find((e) => e.status === "ACTIVE") || null;
+    const activeEnrollments = (row.enrollments || [])
+      .filter((e) => e.status === "ACTIVE")
+      .map((e) => ({
+        id: e.id,
+        course_name: e.course?.name || null,
+        vehicle_kind: e.course?.vehicle_kind || null,
+      }));
+    const activeEnrollment = activeEnrollments[0] || null;
     return {
       id: row.id,
       full_name: row.user?.full_name || "Unknown",
@@ -921,17 +1005,30 @@ export async function getTimetable({
       pickup_address: row.pickup_address || "",
       needs_pickup: Boolean(row.needs_pickup),
       active_enrollment_id: activeEnrollment?.id || null,
-      course_name: activeEnrollment?.course?.name || null,
+      course_name: activeEnrollment?.course_name || null,
+      active_enrollments: activeEnrollments,
     };
   });
 
-  const instructors = (instructorsRes.data || []).map((row) => ({
-    id: row.id,
-    full_name: row.user?.full_name || "Unknown",
-    phone: row.user?.phone || "",
-    shift: row.shift,
-    is_on_leave: Boolean(row.is_on_leave),
-  }));
+  // Include ALL active teaching instructors (exclude pending-invite / deactivated accounts)
+  const instructors = (instructorsRes.data || [])
+    .filter(isActiveTeachingInstructor)
+    .map((row) => ({
+      id: row.id,
+      full_name: row.user?.full_name || "Instructor",
+      phone: row.user?.phone || "",
+      gender: row.user?.gender || "OTHER",
+      shift: row.shift,
+      shift_label: formatShiftLabel(row.shift),
+      can_teach_car: Boolean(row.can_teach_car),
+      can_teach_scooter: Boolean(row.can_teach_scooter),
+      is_on_leave: Boolean(row.is_on_leave),
+      leave_note: row.leave_note || null,
+    }))
+    .sort((a, b) => {
+      if (a.is_on_leave !== b.is_on_leave) return a.is_on_leave ? 1 : -1;
+      return a.full_name.localeCompare(b.full_name);
+    });
 
   return {
     lessons: lessonsRes.data || [],
@@ -944,31 +1041,57 @@ export async function getTimetable({
 }
 
 export async function createLessonSlot(data) {
-  const startDate = new Date(data.start_time);
+  const startDate = parseIstDateTime(data.start_time);
   if (Number.isNaN(startDate.getTime())) {
     throw new AppError(400, "Invalid lesson start time.", "VALIDATION_ERROR");
   }
 
   const durationMins = Number(data.duration_mins || 45);
-  if (!Number.isFinite(durationMins) || durationMins <= 0 || durationMins > 240) {
-    throw new AppError(400, "Duration must be between 1 and 240 minutes.", "VALIDATION_ERROR");
+  if (!Number.isFinite(durationMins) || durationMins < 15 || durationMins > 240) {
+    throw new AppError(400, "Duration must be between 15 and 240 minutes.", "VALIDATION_ERROR");
   }
 
   const endDate = new Date(startDate.getTime() + durationMins * 60 * 1000);
+  const startIso = startDate.toISOString();
+  const endIso = endDate.toISOString();
 
-  // Auto-attach active enrollment if caller did not pass enrollment_id.
+  // Verify instructor, vehicle, and learner existence + all scheduling rules.
+  const { instructor, vehicle, learner } = await fetchAssignmentEntities({
+    instructorId: data.instructor_id,
+    vehicleId: data.vehicle_id,
+    learnerId: data.learner_id,
+  });
+
+  const validation = validateLessonSlotConstraints({
+    startTime: startIso,
+    endTime: endIso,
+    instructor,
+    vehicle,
+  });
+  if (!validation.ok) {
+    throw new AppError(validation.status, validation.message, validation.code);
+  }
+
+  // Prevent double-booking the same learner across overlapping slots.
+  await assertNoLearnerOverlap({
+    learnerId: data.learner_id,
+    startIso,
+    endIso,
+  });
+
+  // Auto-attach the active enrollment matching the selected vehicle kind (skip for TRIAL).
   let enrollmentId = data.enrollment_id || null;
   if (!enrollmentId && data.lesson_kind !== "TRIAL") {
     const activeRes = await supabase
       .from("enrollments")
-      .select("id")
+      .select("id, course:courses(vehicle_kind)")
       .eq("learner_id", data.learner_id)
-      .eq("status", "ACTIVE")
-      .limit(1)
-      .maybeSingle();
+      .eq("status", "ACTIVE");
 
     if (activeRes.error) throw new AppError(500, activeRes.error.message, "DB_ERROR");
-    enrollmentId = activeRes.data?.id || null;
+    const activeRows = activeRes.data || [];
+    const matching = activeRows.find((e) => e.course?.vehicle_kind === vehicle.vehicle_kind);
+    enrollmentId = matching?.id || activeRows[0]?.id || null;
   }
 
   const pickupAddress =
@@ -985,25 +1108,14 @@ export async function createLessonSlot(data) {
       vehicle_id: data.vehicle_id,
       lesson_kind: data.lesson_kind || "REGULAR",
       status: "SCHEDULED",
-      start_time: startDate.toISOString(),
-      end_time: endDate.toISOString(),
-      duration_mins: durationMins,
+      start_time: startIso,
+      end_time: endIso,
+      duration_mins: validation.durationMins,
       pickup_required: Boolean(data.pickup_required),
       pickup_address: pickupAddress,
       is_extra_lesson: data.lesson_kind === "EXTRA",
     })
-    .select(
-      `
-      id, enrollment_id, learner_id, instructor_id, vehicle_id,
-      lesson_kind, status, start_time, end_time, duration_mins,
-      pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
-      cancelled_at, cancellation_reason, created_at, updated_at,
-      learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
-      instructor:instructors(id, shift, user:users!instructors_user_id_fkey(id, full_name, phone)),
-      vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
-      enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code))
-      `
-    )
+    .select(TIMETABLE_LESSON_SELECT)
     .single();
 
   if (insertRes.error) {
@@ -1024,123 +1136,124 @@ export async function createLessonSlot(data) {
     throw new AppError(500, insertRes.error.message, "DB_ERROR");
   }
 
+  const targetUserIds = [learner?.user_id, instructor?.user_id].filter(Boolean);
+  wsManager.broadcastEvent(
+    "lesson.booked",
+    {
+      lesson_id: insertRes.data.id,
+      instructor_id: insertRes.data.instructor_id,
+      vehicle_id: insertRes.data.vehicle_id,
+      learner_id: insertRes.data.learner_id,
+    },
+    {
+      targetRoles: ["ADMIN", "STAFF"],
+      targetUserIds,
+    }
+  );
+
   return insertRes.data;
 }
 
-export async function updateLessonStatus(lessonId, data = {}) {
+export async function updateLessonStatus(lessonId, payload = {}) {
+  const { data: existing, error: exErr } = await supabase
+    .from("lessons")
+    .select(
+      "id, learner_id, instructor_id, vehicle_id, start_time, end_time, duration_mins, status"
+    )
+    .eq("id", lessonId)
+    .maybeSingle();
+
+  if (exErr) {
+    if (exErr.code === "22P02") {
+      throw new AppError(400, "Invalid lesson ID format.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, exErr.message, "DB_ERROR");
+  }
+  if (!existing) {
+    throw new AppError(404, "Lesson not found.", "NOT_FOUND");
+  }
+
+  const nextStatus = payload.status || existing.status;
+  const nextInstructorId = payload.instructor_id || existing.instructor_id;
+  const nextVehicleId = payload.vehicle_id || existing.vehicle_id;
+  const isReassigning =
+    nextInstructorId !== existing.instructor_id ||
+    nextVehicleId !== existing.vehicle_id ||
+    Boolean(payload.start_time) ||
+    Boolean(payload.duration_mins);
+
+  let nextStartIso = existing.start_time;
+  let nextEndIso = existing.end_time;
+  let nextDurationMins = existing.duration_mins;
+
+  if (payload.start_time) {
+    const parsedStart = parseIstDateTime(payload.start_time);
+    if (Number.isNaN(parsedStart.getTime())) {
+      throw new AppError(400, "Invalid lesson start time.", "VALIDATION_ERROR");
+    }
+    nextStartIso = parsedStart.toISOString();
+    nextDurationMins = Number(payload.duration_mins || existing.duration_mins || 45);
+    nextEndIso = new Date(parsedStart.getTime() + nextDurationMins * 60 * 1000).toISOString();
+  } else if (payload.duration_mins) {
+    nextDurationMins = Number(payload.duration_mins);
+    if (!Number.isFinite(nextDurationMins) || nextDurationMins < 15 || nextDurationMins > 240) {
+      throw new AppError(400, "Duration must be between 15 and 240 minutes.", "VALIDATION_ERROR");
+    }
+    nextEndIso = new Date(
+      new Date(existing.start_time).getTime() + nextDurationMins * 60 * 1000
+    ).toISOString();
+  }
+
+  // Validate instructor, vehicle, shift, operating hours, and learner overlap when reassigning active lessons.
+  if (isReassigning && (nextStatus === "SCHEDULED" || nextStatus === "IN_PROGRESS")) {
+    const { instructor, vehicle } = await fetchAssignmentEntities({
+      instructorId: nextInstructorId,
+      vehicleId: nextVehicleId,
+    });
+
+    const validation = validateLessonSlotConstraints({
+      startTime: nextStartIso,
+      endTime: nextEndIso,
+      instructor,
+      vehicle,
+    });
+    if (!validation.ok) {
+      throw new AppError(validation.status, validation.message, validation.code);
+    }
+
+    nextDurationMins = validation.durationMins;
+
+    await assertNoLearnerOverlap({
+      learnerId: existing.learner_id,
+      startIso: nextStartIso,
+      endIso: nextEndIso,
+      excludeLessonId: existing.id,
+    });
+  }
+
   const updates = {
+    status: nextStatus,
+    instructor_id: nextInstructorId,
+    vehicle_id: nextVehicleId,
+    start_time: nextStartIso,
+    end_time: nextEndIso,
+    duration_mins: nextDurationMins,
     updated_at: new Date().toISOString(),
   };
 
-  if (Object.prototype.hasOwnProperty.call(data, "status") && data.status) {
-    updates.status = data.status;
-    if (data.status === "CANCELLED" || data.status === "LATE_CANCELLED") {
-      updates.cancelled_at = new Date().toISOString();
-      if (Object.prototype.hasOwnProperty.call(data, "cancellation_reason")) {
-        updates.cancellation_reason =
-          data.cancellation_reason && String(data.cancellation_reason).trim() !== ""
-            ? String(data.cancellation_reason).trim()
-            : null;
-      }
-    } else if (data.status === "SCHEDULED" || data.status === "IN_PROGRESS") {
-      updates.cancelled_at = null;
-    }
-  }
-
-  if (Object.prototype.hasOwnProperty.call(data, "cancellation_reason") && !updates.cancellation_reason) {
-    if (data.status === "CANCELLED" || data.status === "LATE_CANCELLED") {
-      updates.cancellation_reason =
-        data.cancellation_reason && String(data.cancellation_reason).trim() !== ""
-          ? String(data.cancellation_reason).trim()
-          : null;
-    }
-  }
-
-  if (Object.prototype.hasOwnProperty.call(data, "instructor_id") && data.instructor_id) {
-    updates.instructor_id = String(data.instructor_id).trim();
-  }
-
-  if (Object.prototype.hasOwnProperty.call(data, "vehicle_id") && data.vehicle_id) {
-    updates.vehicle_id = String(data.vehicle_id).trim();
-  }
-
-  if (Object.prototype.hasOwnProperty.call(data, "lesson_kind") && data.lesson_kind) {
-    updates.lesson_kind = data.lesson_kind;
-    updates.is_extra_lesson = data.lesson_kind === "EXTRA";
-  }
-
-  if (Object.prototype.hasOwnProperty.call(data, "pickup_required")) {
-    updates.pickup_required = Boolean(data.pickup_required);
-  }
-
-  if (Object.prototype.hasOwnProperty.call(data, "pickup_address")) {
-    updates.pickup_address =
-      data.pickup_address && String(data.pickup_address).trim() !== ""
-        ? String(data.pickup_address).trim()
+  if (nextStatus === "CANCELLED" || nextStatus === "LATE_CANCELLED") {
+    updates.cancelled_at = new Date().toISOString();
+    updates.cancellation_reason =
+      payload.cancellation_reason && String(payload.cancellation_reason).trim() !== ""
+        ? String(payload.cancellation_reason).trim()
         : null;
-  }
-
-  // If rescheduling start_time or duration_mins, recompute end_time consistently.
-  const hasStart = Object.prototype.hasOwnProperty.call(data, "start_time") && data.start_time;
-  const hasDuration =
-    Object.prototype.hasOwnProperty.call(data, "duration_mins") &&
-    data.duration_mins !== undefined &&
-    data.duration_mins !== null &&
-    data.duration_mins !== "";
-
-  if (hasStart || hasDuration) {
-    const currentRes = await supabase
-      .from("lessons")
-      .select("start_time, duration_mins")
-      .eq("id", lessonId)
-      .maybeSingle();
-
-    if (currentRes.error) {
-      if (currentRes.error.code === "22P02") {
-        throw new AppError(400, "Invalid lesson ID format.", "VALIDATION_ERROR");
-      }
-      throw new AppError(500, currentRes.error.message, "DB_ERROR");
-    }
-    if (!currentRes.data) {
-      throw new AppError(404, "Lesson not found.", "NOT_FOUND");
-    }
-
-    const nextStart = hasStart ? new Date(data.start_time) : new Date(currentRes.data.start_time);
-    if (Number.isNaN(nextStart.getTime())) {
-      throw new AppError(400, "Invalid lesson start time.", "VALIDATION_ERROR");
-    }
-
-    const nextDuration = hasDuration ? Number(data.duration_mins) : Number(currentRes.data.duration_mins || 45);
-    if (!Number.isFinite(nextDuration) || nextDuration <= 0 || nextDuration > 240) {
-      throw new AppError(400, "Duration must be between 1 and 240 minutes.", "VALIDATION_ERROR");
-    }
-
-    const nextEnd = new Date(nextStart.getTime() + nextDuration * 60 * 1000);
-    updates.start_time = nextStart.toISOString();
-    updates.end_time = nextEnd.toISOString();
-    updates.duration_mins = nextDuration;
-  }
-
-  if (Object.keys(updates).length === 1) {
-    throw new AppError(400, "No valid lesson fields provided to update.", "VALIDATION_ERROR");
   }
 
   const result = await supabase
     .from("lessons")
     .update(updates)
     .eq("id", lessonId)
-    .select(
-      `
-      id, enrollment_id, learner_id, instructor_id, vehicle_id,
-      lesson_kind, status, start_time, end_time, duration_mins,
-      pickup_required, pickup_address, is_extra_lesson, extra_fee_charged,
-      cancelled_at, cancellation_reason, created_at, updated_at,
-      learner:learners(id, pickup_address, needs_pickup, user:users!learners_user_id_fkey(id, full_name, phone)),
-      instructor:instructors(id, shift, user:users!instructors_user_id_fkey(id, full_name, phone)),
-      vehicle:vehicles(id, code, model_name, registration_no, vehicle_kind),
-      enrollment:enrollments(id, status, lessons_remaining, course:courses(name, code))
-      `
-    )
+    .select(TIMETABLE_LESSON_SELECT)
     .maybeSingle();
 
   if (result.error) {
@@ -1151,12 +1264,8 @@ export async function updateLessonStatus(lessonId, data = {}) {
         "BOOKING_CONFLICT"
       );
     }
-    if (result.error.code === "22P02" || result.error.code === "23503") {
-      throw new AppError(
-        400,
-        "Invalid lesson, instructor, or vehicle ID.",
-        "VALIDATION_ERROR"
-      );
+    if (result.error.code === "22P02") {
+      throw new AppError(400, "Invalid lesson or assignment ID format.", "VALIDATION_ERROR");
     }
     throw new AppError(500, result.error.message, "DB_ERROR");
   }
@@ -1164,6 +1273,27 @@ export async function updateLessonStatus(lessonId, data = {}) {
   if (!result.data) {
     throw new AppError(404, "Lesson not found.", "NOT_FOUND");
   }
+
+  const eventName =
+    nextStatus === "CANCELLED" || nextStatus === "LATE_CANCELLED"
+      ? "lesson.cancelled"
+      : nextStatus === "COMPLETED"
+        ? "lesson.completed"
+        : "lesson.rescheduled";
+
+  wsManager.broadcastEvent(
+    eventName,
+    {
+      lesson_id: result.data.id,
+      status: result.data.status,
+      instructor_id: result.data.instructor_id,
+      vehicle_id: result.data.vehicle_id,
+    },
+    {
+      targetRoles: ["ADMIN", "STAFF"],
+      targetUserIds: [result.data.instructor?.user_id].filter(Boolean),
+    }
+  );
 
   return result.data;
 }

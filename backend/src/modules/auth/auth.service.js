@@ -430,3 +430,107 @@ export async function refreshAccessToken(refreshToken) {
 
   return buildAuthPayload(user);
 }
+
+/**
+ * Returns the logged-in user's account profile across any portal (Admin, Staff, Instructor, Learner, Parent).
+ */
+export async function getAccountProfile(userId) {
+  const { data: user, error } = await supabase
+    .from("users")
+    .select("id, email, phone, full_name, role, gender, is_active, created_at")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!user) throw new AppError(404, "User account not found.", "NOT_FOUND");
+
+  let teamProfile = null;
+  if (user.role === "INSTRUCTOR" || user.role === "STAFF") {
+    const { data: instRow, error: instErr } = await supabase
+      .from("instructors")
+      .select(
+        "id, staff_kind, shift, can_teach_car, can_teach_scooter, hourly_rate, is_on_leave, leave_note"
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (instErr) throw new AppError(500, instErr.message, "DB_ERROR");
+    if (instRow) {
+      teamProfile = {
+        id: instRow.id,
+        staff_kind: instRow.staff_kind,
+        shift: instRow.shift,
+        can_teach_car: Boolean(instRow.can_teach_car),
+        can_teach_scooter: Boolean(instRow.can_teach_scooter),
+        hourly_rate: Number(instRow.hourly_rate || 0),
+        is_on_leave: Boolean(instRow.is_on_leave),
+        leave_note: instRow.leave_note || null,
+      };
+    }
+  }
+
+  return {
+    id: user.id,
+    email: user.email,
+    phone: user.phone,
+    full_name: user.full_name,
+    role: user.role,
+    gender: user.gender,
+    is_active: Boolean(user.is_active),
+    created_at: user.created_at || null,
+    team_profile: teamProfile,
+  };
+}
+
+/**
+ * Updates editable account fields for any signed-in user. Email stays locked as the unique login ID.
+ */
+export async function updateAccountProfile(userId, { full_name, phone, gender }) {
+  const updates = { updated_at: new Date().toISOString() };
+  if (full_name !== undefined) updates.full_name = String(full_name).trim();
+  if (phone !== undefined) updates.phone = String(phone).trim();
+  if (gender !== undefined) updates.gender = gender;
+
+  const { error } = await supabase.from("users").update(updates).eq("id", userId);
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+
+  invalidateUserCache(userId);
+  return getAccountProfile(userId);
+}
+
+/**
+ * Verifies the user's current password and updates it to a new bcrypt hash.
+ */
+export async function changeAccountPassword(userId, { current_password, new_password }) {
+  const { data: user, error } = await supabase
+    .from("users")
+    .select("id, password_hash")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) throw new AppError(500, error.message, "DB_ERROR");
+  if (!user) throw new AppError(404, "User account not found.", "NOT_FOUND");
+
+  const valid = await bcrypt.compare(current_password, user.password_hash || "");
+  if (!valid) {
+    throw new AppError(400, "Current password is incorrect.", "INVALID_PASSWORD");
+  }
+
+  if (current_password === new_password) {
+    throw new AppError(
+      400,
+      "New password must be different from your current password.",
+      "SAME_PASSWORD"
+    );
+  }
+
+  const nextHash = await bcrypt.hash(new_password, 10);
+  const { error: updErr } = await supabase
+    .from("users")
+    .update({ password_hash: nextHash, updated_at: new Date().toISOString() })
+    .eq("id", userId);
+
+  if (updErr) throw new AppError(500, updErr.message, "DB_ERROR");
+
+  invalidateUserCache(userId);
+  return { message: "Password updated successfully." };
+}

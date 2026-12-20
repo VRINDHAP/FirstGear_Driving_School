@@ -10,6 +10,7 @@ const ADMIN_NAV: PortalNavItem[] = [
   { label: "Payments & GST", href: "/admin/payments" },
   { label: "Instructor Payroll", href: "/admin/payroll" },
   { label: "Reports", href: "/admin/reports" },
+  { label: "Profile", href: "/admin/profile" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

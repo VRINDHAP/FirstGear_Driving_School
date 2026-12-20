@@ -1,12 +1,15 @@
 import { z } from "zod";
 import {
+  changeAccountPassword,
   confirmEmailVerification,
+  getAccountProfile,
   loginUser,
   refreshAccessToken,
   registerUser,
   requestEmailVerification,
   requestPasswordReset,
   resetPasswordWithToken,
+  updateAccountProfile,
 } from "./auth.service.js";
 import { acceptInviteToken, inspectInviteToken } from "../invites/invites.service.js";
 import { AppError, sendSuccess } from "../../utils/response.js";
@@ -106,6 +109,66 @@ export async function refresh(req, res, next) {
 
 export function me(req, res) {
   return sendSuccess(res, req.user);
+}
+
+const updateProfileSchema = z.object({
+  full_name: z.string().trim().min(2, "Full name must be at least 2 characters").max(150).optional(),
+  phone: z.string().trim().min(10, "Enter a valid phone number").max(20).optional(),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
+});
+
+const changePasswordSchema = z
+  .object({
+    current_password: z.string().min(1, "Current password is required"),
+    new_password: z.string().min(6, "New password must be at least 6 characters"),
+    confirm_password: z.string().min(6, "Please confirm your new password"),
+  })
+  .refine((data) => data.new_password === data.confirm_password, {
+    message: "New passwords do not match",
+    path: ["confirm_password"],
+  });
+
+export async function getProfile(req, res, next) {
+  try {
+    const data = await getAccountProfile(req.user.id);
+    return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateProfile(req, res, next) {
+  try {
+    const parsed = updateProfileSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        parsed.error.issues[0]?.message || "Invalid profile update",
+        "VALIDATION_ERROR"
+      );
+    }
+    const data = await updateAccountProfile(req.user.id, parsed.data);
+    return sendSuccess(res, data, "Profile updated successfully");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function changePassword(req, res, next) {
+  try {
+    const parsed = changePasswordSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        parsed.error.issues[0]?.message || "Invalid password update",
+        "VALIDATION_ERROR"
+      );
+    }
+    const data = await changeAccountPassword(req.user.id, parsed.data);
+    return sendSuccess(res, data, data.message);
+  } catch (err) {
+    return next(err);
+  }
 }
 
 const acceptInviteSchema = z

@@ -32,12 +32,6 @@ function toIstTimeValue(dateInput: Date | string): string {
   return new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(11, 16);
 }
 
-function shiftLabel(shift?: string): string {
-  if (shift === "MORNING") return "Morning (6:00 AM – 1:00 PM IST)";
-  if (shift === "EVENING") return "Evening (1:00 PM – 8:00 PM IST)";
-  return "Full Day (6:00 AM – 8:00 PM IST)";
-}
-
 function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("en-IN", {
     day: "2-digit",
@@ -294,11 +288,8 @@ export default function LearnerSchedulePage() {
                     {rescheduleModal.lesson.instructors?.users?.full_name || "Assigned Instructor"}
                   </strong>
                 </p>
-                <p className="mt-0.5">
-                  Shift window:{" "}
-                  <strong className="text-zinc-950">
-                    {shiftLabel(rescheduleModal.lesson.instructors?.shift)}
-                  </strong>
+                <p className="mt-0.5 text-zinc-500">
+                  Pick a new date and time. Only open slots for your instructor can be confirmed.
                 </p>
               </div>
 

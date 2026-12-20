@@ -70,6 +70,122 @@ export function isActiveTeachingInstructor(inst) {
 }
 
 /**
+ * Validates a direct staff/admin lesson assignment against every hard school rule:
+ *   1. Valid time range on a single IST day within operating hours (06:00–20:00 IST)
+ *   2. Active teaching instructor (excludes office staff & pending invites)
+ *   3. Instructor is not on leave
+ *   4. Slot fits within the instructor's shift window (MORNING / EVENING / FULL_DAY)
+ *   5. Vehicle is AVAILABLE (not MAINTENANCE / BREAKDOWN)
+ *   6. Instructor capability matches vehicle kind (CAR / SCOOTER)
+ *
+ * Returns `{ ok: true, durationMins }` or `{ ok: false, status, code, message }`.
+ */
+export function validateLessonSlotConstraints({ startTime, endTime, instructor, vehicle }) {
+  const startDate = new Date(startTime);
+  const endDate = new Date(endTime);
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
+
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    return {
+      ok: false,
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "Lesson end time must be after start time.",
+    };
+  }
+
+  const startIst = new Date(startMs + IST_OFFSET_MS);
+  const endIst = new Date(endMs + IST_OFFSET_MS);
+  const sameDay =
+    startIst.getUTCFullYear() === endIst.getUTCFullYear() &&
+    startIst.getUTCMonth() === endIst.getUTCMonth() &&
+    startIst.getUTCDate() === endIst.getUTCDate();
+  const startMin = startIst.getUTCHours() * 60 + startIst.getUTCMinutes();
+  const endMin = endIst.getUTCHours() * 60 + endIst.getUTCMinutes();
+
+  if (!sameDay || startMin < OPEN_HOUR_IST * 60 || endMin > CLOSE_HOUR_IST * 60) {
+    return {
+      ok: false,
+      status: 400,
+      code: "OUTSIDE_OPERATING_HOURS",
+      message: "Lessons must stay within operating hours (6:00 AM – 8:00 PM IST) on a single day.",
+    };
+  }
+
+  if (!instructor) {
+    return { ok: false, status: 404, code: "NOT_FOUND", message: "Instructor not found." };
+  }
+
+  const instName = instructor.user?.full_name || "Selected instructor";
+
+  if (!isActiveTeachingInstructor(instructor)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "INSTRUCTOR_INACTIVE",
+      message: `${instName} is not an active teaching instructor.`,
+    };
+  }
+
+  if (instructor.is_on_leave) {
+    return {
+      ok: false,
+      status: 409,
+      code: "INSTRUCTOR_ON_LEAVE",
+      message: `${instName} is currently marked on leave.`,
+    };
+  }
+
+  const shiftKey = instructor.shift || "FULL_DAY";
+  const [shiftStart, shiftEnd] = SHIFT_WINDOWS[shiftKey] || SHIFT_WINDOWS.FULL_DAY;
+  if (startMin < shiftStart || endMin > shiftEnd) {
+    return {
+      ok: false,
+      status: 409,
+      code: "OUTSIDE_SHIFT",
+      message: `${instName} works the ${formatShiftLabel(shiftKey)} shift (${shiftKey}). Please choose a time inside their shift.`,
+    };
+  }
+
+  if (!vehicle) {
+    return { ok: false, status: 404, code: "NOT_FOUND", message: "Vehicle not found." };
+  }
+
+  if (vehicle.status !== "AVAILABLE") {
+    return {
+      ok: false,
+      status: 409,
+      code: "VEHICLE_UNAVAILABLE",
+      message: `${vehicle.code || "Vehicle"} is currently unavailable (${String(vehicle.status).toLowerCase()}).`,
+    };
+  }
+
+  if (vehicle.vehicle_kind === "CAR" && !instructor.can_teach_car) {
+    return {
+      ok: false,
+      status: 409,
+      code: "INCOMPATIBLE_SKILL",
+      message: `${instName} is not assigned to teach cars.`,
+    };
+  }
+
+  if (vehicle.vehicle_kind === "SCOOTER" && !instructor.can_teach_scooter) {
+    return {
+      ok: false,
+      status: 409,
+      code: "INCOMPATIBLE_SKILL",
+      message: `${instName} is not assigned to teach scooters.`,
+    };
+  }
+
+  return {
+    ok: true,
+    durationMins: Math.round((endMs - startMs) / MIN_MS),
+  };
+}
+
+/**
  * Computes candidate slots and returns every free instructor & vehicle per slot,
  * plus exact `unavailable_reason` values for clear UI feedback.
  */
@@ -129,8 +245,6 @@ export function computeDailySlots({
         id: inst.id,
         full_name: inst.user?.full_name || "Instructor",
         gender: inst.user?.gender || "OTHER",
-        shift: inst.shift,
-        shift_label: formatShiftLabel(inst.shift),
         can_teach_car: Boolean(inst.can_teach_car),
         can_teach_scooter: Boolean(inst.can_teach_scooter),
         is_on_leave: Boolean(inst.is_on_leave),
@@ -227,8 +341,6 @@ export function computeDailySlots({
             id: inst.id,
             full_name: inst.user?.full_name || "Instructor",
             gender: inst.user?.gender || "OTHER",
-            shift: inst.shift,
-            shift_label: formatShiftLabel(inst.shift),
           }))
         : [],
       free_vehicles: available

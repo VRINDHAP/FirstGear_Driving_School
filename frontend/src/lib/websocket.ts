@@ -15,9 +15,12 @@ const EVENT_QUERY_MAP: Record<string, string[][]> = {
   ],
   "lesson.rescheduled": [["timetable"], ["lessons"], ["slots"]],
   "lesson.cancelled": [["timetable"], ["lessons"], ["learner", "dashboard"]],
-  "lesson.completed": [["lessons"], ["progress"], ["attendance"]],
+  "lesson.completed": [["timetable"], ["lessons"], ["progress"], ["attendance"]],
   "vehicle.breakdown": [["vehicles"], ["timetable"], ["admin", "dashboard"]],
   "vehicle.reassigned": [["timetable"], ["lessons"], ["vehicles"]],
+  "vehicle.created": [["vehicles"], ["admin", "vehicles"], ["timetable"], ["scheduling", "slots"]],
+  "vehicle.updated": [["vehicles"], ["admin", "vehicles"], ["timetable"], ["scheduling", "slots"]],
+  "vehicle.removed": [["vehicles"], ["admin", "vehicles"], ["timetable"], ["scheduling", "slots"]],
   "licence.updated": [["licences"], ["admin", "dashboard"]],
   "payment.recorded": [
     ["invoices"],

@@ -67,3 +67,33 @@ export function formatIstDateTime(value) {
     timeZone: "Asia/Kolkata",
   }).format(new Date(value));
 }
+
+/**
+ * Parses a timestamp into a UTC Date.
+ * Naive strings without a timezone offset (e.g. "2026-12-20T07:30") are interpreted
+ * as IST (+05:30) rather than the server's local timezone.
+ */
+export function parseIstDateTime(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return new Date(NaN);
+  const hasTimezone = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(raw);
+  if (hasTimezone) return new Date(raw);
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return new Date(`${raw}:00+05:30`);
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)) return new Date(`${raw}+05:30`);
+  return new Date(raw);
+}
+
+/**
+ * Returns the IST calendar date ("YYYY-MM-DD") and minute-of-day (0–1439) for an instant.
+ */
+export function getIstParts(value) {
+  const dt = new Date(value);
+  const istWall = new Date(dt.getTime() + IST_OFFSET_MS);
+  const y = istWall.getUTCFullYear();
+  const m = String(istWall.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(istWall.getUTCDate()).padStart(2, "0");
+  return {
+    dateStr: `${y}-${m}-${d}`,
+    minutes: istWall.getUTCHours() * 60 + istWall.getUTCMinutes(),
+  };
+}

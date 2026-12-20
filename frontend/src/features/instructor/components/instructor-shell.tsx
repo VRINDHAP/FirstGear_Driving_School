@@ -12,6 +12,7 @@ const INSTRUCTOR_NAV: PortalNavItem[] = [
   { label: "Learners", href: "/instructor/learners", description: "Search history and weak skills" },
   { label: "Breakdowns", href: "/instructor/breakdowns", description: "Report urgent vehicle issues" },
   { label: "My Earnings", href: "/instructor/payroll", description: "Hours taught and monthly pay" },
+  { label: "Profile", href: "/instructor/profile", description: "Account details and password" },
 ];
 
 /**
@@ -52,6 +53,14 @@ export function InstructorShell({ children }: { children: React.ReactNode }) {
         void queryClient.prefetchQuery({
           queryKey: ["instructor", "payroll"],
           queryFn: async () => (await instructorApi.getPayroll()).data,
+        });
+      } else if (href === "/instructor/profile") {
+        void queryClient.prefetchQuery({
+          queryKey: ["auth", "profile"],
+          queryFn: async () => {
+            const { authApi } = await import("@/features/auth/api");
+            return (await authApi.getProfile()).data;
+          },
         });
       }
     },

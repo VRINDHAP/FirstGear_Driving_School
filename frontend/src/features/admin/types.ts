@@ -658,7 +658,7 @@ export interface PendingTeamInvite {
 
 export interface CreateTeamInvitePayload {
   role: "INSTRUCTOR" | "STAFF";
-  email?: string;
+  email: string;
   full_name?: string;
   shift: "MORNING" | "EVENING" | "FULL_DAY";
   can_teach_car: boolean;

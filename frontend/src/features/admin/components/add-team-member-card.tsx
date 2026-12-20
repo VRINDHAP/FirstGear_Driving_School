@@ -27,7 +27,7 @@ const INITIAL_FORM: CreateTeamInvitePayload = {
   can_teach_car: true,
   can_teach_scooter: false,
   hourly_rate: 300,
-  expires_in_hours: 72,
+  expires_in_hours: 24,
 };
 
 function formatDateTime(iso: string) {
@@ -86,6 +86,10 @@ export function AddTeamMemberCard() {
     setGeneratedLink(null);
     setCopied(false);
 
+    if (!form.email.trim() || !form.email.includes("@")) {
+      setErrorMsg("Enter a valid email address to lock this invite link.");
+      return;
+    }
     if (form.role === "INSTRUCTOR" && !form.can_teach_car && !form.can_teach_scooter) {
       setErrorMsg("Select at least one vehicle type (Car or Scooter) for an instructor.");
       return;
@@ -95,7 +99,7 @@ export function AddTeamMemberCard() {
     try {
       const res = await adminApi.createTeamInvite({
         ...form,
-        email: form.email?.trim() || undefined,
+        email: form.email.trim().toLowerCase(),
         full_name: form.full_name?.trim() || undefined,
       });
       setGeneratedLink({
@@ -127,7 +131,10 @@ export function AddTeamMemberCard() {
     setCopied(false);
     setActionBusyId(userId);
     try {
-      const res = await adminApi.regenerateTeamInvite(userId, 72);
+      const res = await adminApi.regenerateTeamInvite(
+        userId,
+        ([4, 12, 24].includes(form.expires_in_hours) ? form.expires_in_hours : 24) as 4 | 12 | 24
+      );
       setGeneratedLink({
         url: res.data.invite_url,
         role: res.data.role,
@@ -229,9 +236,9 @@ export function AddTeamMemberCard() {
                 }
                 className="mt-1 h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none"
               >
+                <option value={4}>4 hours</option>
+                <option value={12}>12 hours</option>
                 <option value={24}>24 hours</option>
-                <option value={72}>72 hours (3 days)</option>
-                <option value={168}>7 days</option>
               </select>
             </div>
 
@@ -252,13 +259,14 @@ export function AddTeamMemberCard() {
 
             <div>
               <label className="block text-xs font-semibold text-zinc-700">
-                Lock Email <span className="font-normal text-zinc-400">(optional)</span>
+                Lock Email <span className="text-red-600">*</span>
               </label>
               <input
                 type="email"
-                value={form.email || ""}
+                required
+                value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="Leave blank for any email"
+                placeholder="priya@firstgear.in"
                 className="mt-1 h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none"
               />
             </div>

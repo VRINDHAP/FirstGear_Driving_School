@@ -655,13 +655,19 @@ export async function createTeamMember(req, res, next) {
 
 const createInviteSchema = z.object({
   role: z.enum(["INSTRUCTOR", "STAFF"]),
-  email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
+  email: z.string().trim().email("Enter the invitee's valid email address."),
   full_name: z.string().trim().max(150).optional().or(z.literal("")),
   shift: z.enum(["MORNING", "EVENING", "FULL_DAY"]).default("MORNING"),
   can_teach_car: z.boolean().default(true),
   can_teach_scooter: z.boolean().default(false),
   hourly_rate: z.coerce.number().min(0).max(10000).default(300),
-  expires_in_hours: z.coerce.number().int().min(1).max(168).default(72),
+  expires_in_hours: z.coerce
+    .number()
+    .int()
+    .refine((v) => v === 4 || v === 12 || v === 24, {
+      message: "Link expiry must be 4, 12, or 24 hours.",
+    })
+    .default(24),
 });
 
 export async function invitesList(req, res, next) {
@@ -699,7 +705,8 @@ export async function regenerateInvite(req, res, next) {
     if (!parsedId.success) {
       throw new AppError(400, "Invalid invite user ID", "VALIDATION_ERROR");
     }
-    const expiresInHours = Number(req.body?.expires_in_hours) || 72;
+    const rawHours = Number(req.body?.expires_in_hours);
+    const expiresInHours = [4, 12, 24].includes(rawHours) ? rawHours : 24;
     const data = await regenerateTeamInvite(parsedId.data, {
       expires_in_hours: expiresInHours,
       frontendOrigin: req.headers.origin,
