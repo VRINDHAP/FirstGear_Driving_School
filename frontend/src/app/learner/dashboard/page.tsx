@@ -2,16 +2,24 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Bike,
   Car,
   CheckCircle2,
   Clock,
+  CreditCard,
   FileDown,
+  Plus,
   Receipt,
   ShieldCheck,
 } from "lucide-react";
+import { learnerApi } from "@/features/learner/api";
+import {
+  LearnerPayModal,
+  type LearnerPayTarget,
+} from "@/features/learner/components/learner-pay-modal";
 import { useLearnerDashboard } from "@/features/learner/hooks/use-learner-dashboard";
 import { downloadInvoicePdf, downloadQuotationPdf } from "@/lib/download-pdf";
 import { cn } from "@/lib/utils";
@@ -29,9 +37,38 @@ function vehicleLabel(kind: "CAR" | "SCOOTER") {
 }
 
 export default function LearnerDashboardPage() {
+  const queryClient = useQueryClient();
   const { data, isLoading, isError, refetch } = useLearnerDashboard();
+
   const [quoteBusyKey, setQuoteBusyKey] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [showAddCourse, setShowAddCourse] = useState(false);
+  const [payTarget, setPayTarget] = useState<LearnerPayTarget | null>(null);
+
+  const enrollMutation = useMutation({
+    mutationFn: (courseId: string) => learnerApi.enrollCourse(courseId),
+    onSuccess: async (res) => {
+      setPdfError(null);
+      setShowAddCourse(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["learner", "payments"] }),
+        queryClient.invalidateQueries({ queryKey: ["scheduling", "slots"] }),
+        queryClient.invalidateQueries({ queryKey: ["invoices"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["staff", "dashboard"] }),
+      ]);
+      setStatusBanner(
+        `Course selected! Invoice ${res.data.invoice.invoice_number} (${formatINR(
+          res.data.invoice.total_amount
+        )}) is ready — pay partially or in full below.`
+      );
+    },
+    onError: (err) => {
+      setPdfError(err instanceof Error ? err.message : "Could not enroll in course.");
+    },
+  });
 
   async function handleDownloadQuotation(courseId?: string) {
     setPdfError(null);
@@ -86,6 +123,9 @@ export default function LearnerDashboardPage() {
   }
 
   const enrolled = data.enrolled_courses || [];
+  const enrolledCourseIds = new Set(enrolled.map((e) => e.course?.id).filter(Boolean));
+  const unEnrolledCourses = data.available_courses.filter((c) => !enrolledCourseIds.has(c.id));
+
   const pay = data.payment_summary;
   const hasCourses = enrolled.length > 0;
   const scopeTitle =
@@ -113,7 +153,7 @@ export default function LearnerDashboardPage() {
           <p className="mt-0.5 text-sm text-zinc-500">
             {hasCourses
               ? `Enrolled in: ${scopeTitle} (${enrolled.length} active course${enrolled.length > 1 ? "s" : ""}).`
-              : "Choose a course below to review fees and download your quotation PDF."}
+              : "Select a course below to enroll instantly, download its quotation, and pay partially or in full."}
           </p>
         </div>
         <Link
@@ -123,6 +163,16 @@ export default function LearnerDashboardPage() {
           Book Lesson
         </Link>
       </div>
+
+      {statusBanner && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{statusBanner}</span>
+        </div>
+      )}
 
       {pdfError && (
         <div
@@ -140,13 +190,26 @@ export default function LearnerDashboardPage() {
         <section className="space-y-4 lg:col-span-7">
           {hasCourses ? (
             <>
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
-                  Your Chosen Course{enrolled.length > 1 ? "s" : ""}
-                </h2>
-                <span className="rounded-full border border-zinc-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
-                  {scopeTitle}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+                    Your Chosen Course{enrolled.length > 1 ? "s" : ""}
+                  </h2>
+                  <span className="rounded-full border border-zinc-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
+                    {scopeTitle}
+                  </span>
+                </div>
+
+                {unEnrolledCourses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCourse((v) => !v)}
+                    className="fg-press inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:border-zinc-950"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {showAddCourse ? "Hide Courses" : "Add Another Course"}
+                  </button>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -236,19 +299,75 @@ export default function LearnerDashboardPage() {
                   );
                 })}
               </div>
+
+              {/* Optional Add Another Course Picker */}
+              {showAddCourse && unEnrolledCourses.length > 0 && (
+                <div className="space-y-3 rounded-2xl border border-dashed border-zinc-300 bg-white p-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+                    Add Another Course
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {unEnrolledCourses.map((c) => {
+                      const totalWithGst = c.school_fee + c.school_fee * 0.18 + c.govt_rto_fee;
+                      const isEnrolling =
+                        enrollMutation.isPending && enrollMutation.variables === c.id;
+                      return (
+                        <div
+                          key={c.id}
+                          className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-3.5"
+                        >
+                          <div>
+                            <span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase text-zinc-700">
+                              {vehicleLabel(c.vehicle_kind)}
+                            </span>
+                            <h3 className="mt-1.5 text-sm font-bold text-zinc-950">{c.name}</h3>
+                            <p className="mt-0.5 text-xs text-zinc-500">
+                              {c.total_lessons} lessons · {c.lesson_duration_mins} min each
+                            </p>
+                            <p className="mt-1.5 text-sm font-bold tabular-nums text-zinc-950">
+                              {formatINR(totalWithGst)}
+                              <span className="ml-1 text-[10px] font-normal text-zinc-500">
+                                incl. GST
+                              </span>
+                            </p>
+                          </div>
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={enrollMutation.isPending}
+                              onClick={() => enrollMutation.mutate(c.id)}
+                              className="fg-press inline-flex h-8 items-center justify-center rounded-lg bg-zinc-950 text-[11px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+                            >
+                              {isEnrolling ? "Selecting..." : "Select Course"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={quoteBusyKey === c.id}
+                              onClick={() => void handleDownloadQuotation(c.id)}
+                              className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-zinc-300 bg-white text-[11px] font-semibold text-zinc-800 hover:bg-zinc-100 disabled:opacity-50"
+                            >
+                              <FileDown className="h-3 w-3" />
+                              Quote
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <div className="space-y-3 rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm">
-              <h2 className="text-base font-bold text-zinc-950">Available Courses</h2>
+              <h2 className="text-base font-bold text-zinc-950">Choose Your Course</h2>
               <p className="text-xs text-zinc-500">
-                You are not enrolled in an active course yet. Download a quotation for any package below and visit the FirstGear desk to activate your lessons.
+                Select a course below — it will appear immediately in your dashboard, black fee box, and lesson booking calendar. You can also download a quotation first.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 {data.available_courses.map((c) => {
-                  const totalWithGst =
-                    c.school_fee +
-                    c.school_fee * 0.18 +
-                    c.govt_rto_fee;
+                  const totalWithGst = c.school_fee + c.school_fee * 0.18 + c.govt_rto_fee;
+                  const isEnrolling =
+                    enrollMutation.isPending && enrollMutation.variables === c.id;
                   return (
                     <div
                       key={c.id}
@@ -264,18 +383,30 @@ export default function LearnerDashboardPage() {
                         </p>
                         <p className="mt-2 text-base font-bold tabular-nums text-zinc-950">
                           {formatINR(totalWithGst)}
-                          <span className="ml-1 text-[10px] font-normal text-zinc-500">incl. GST</span>
+                          <span className="ml-1 text-[10px] font-normal text-zinc-500">
+                            incl. GST
+                          </span>
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={quoteBusyKey === c.id}
-                        onClick={() => void handleDownloadQuotation(c.id)}
-                        className="mt-3 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-950 bg-white text-xs font-semibold text-zinc-950 hover:bg-zinc-950 hover:text-white disabled:opacity-50"
-                      >
-                        <FileDown className="h-3.5 w-3.5" />
-                        {quoteBusyKey === c.id ? "Generating..." : "Get Quotation PDF"}
-                      </button>
+                      <div className="mt-3 space-y-2">
+                        <button
+                          type="button"
+                          disabled={enrollMutation.isPending}
+                          onClick={() => enrollMutation.mutate(c.id)}
+                          className="fg-press inline-flex h-9 w-full items-center justify-center rounded-lg bg-zinc-950 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+                        >
+                          {isEnrolling ? "Selecting Course..." : "Select & Enroll"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={quoteBusyKey === c.id}
+                          onClick={() => void handleDownloadQuotation(c.id)}
+                          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-50"
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          {quoteBusyKey === c.id ? "Generating..." : "Get Quotation PDF"}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -284,7 +415,7 @@ export default function LearnerDashboardPage() {
           )}
         </section>
 
-        {/* Signature BLACK BOX: Amount to Pay, Partial/Full Payment Access & Quotation */}
+        {/* Signature BLACK BOX: Amount to Pay, Partial/Full Pay Button & Quotation */}
         <aside className="lg:col-span-5">
           <div className="flex h-full flex-col justify-between rounded-2xl border border-zinc-950 bg-zinc-950 p-6 text-white shadow-md">
             <div className="space-y-4">
@@ -394,8 +525,7 @@ export default function LearnerDashboardPage() {
                       <>
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                         <p className="text-zinc-300">
-                          <strong className="text-amber-300">Partial payment active.</strong> Your
-                          lessons remain open — clear{" "}
+                          <strong className="text-amber-300">Partial payment active.</strong> Clear{" "}
                           <strong className="text-white">{formatINR(pay.balance_due)}</strong>{" "}
                           during the course to maintain uninterrupted access.
                         </p>
@@ -408,7 +538,7 @@ export default function LearnerDashboardPage() {
                           <strong className="text-white">
                             50% partial payment ({formatINR(pay.min_partial_amount)})
                           </strong>{" "}
-                          at the FirstGear desk to keep your lesson access active.
+                          to keep your lesson access active.
                         </p>
                       </>
                     )}
@@ -419,14 +549,38 @@ export default function LearnerDashboardPage() {
 
             {/* Action Buttons Inside Black Box */}
             <div className="mt-5 space-y-2">
+              {pay.has_invoice && pay.balance_due > 0.01 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPayTarget({
+                      invoiceId: pay.latest_invoice_id ?? undefined,
+                      invoiceNumber: pay.latest_invoice_number ?? undefined,
+                      totalAmount: pay.total_amount,
+                      amountPaid: pay.amount_paid,
+                      balanceDue: pay.balance_due,
+                    })
+                  }
+                  className="fg-press inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-white text-xs font-bold text-zinc-950 hover:bg-zinc-200"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  Pay Now (Partial / Full)
+                </button>
+              )}
+
               {hasCourses && (
                 <button
                   type="button"
                   disabled={quoteBusyKey === "enrolled"}
                   onClick={() => void handleDownloadQuotation()}
-                  className="fg-press inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-white text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60"
+                  className={cn(
+                    "fg-press inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold disabled:opacity-60",
+                    pay.has_invoice && pay.balance_due > 0.01
+                      ? "border border-zinc-700 bg-zinc-900 text-zinc-100 hover:border-zinc-500"
+                      : "bg-white text-zinc-950 hover:bg-zinc-200"
+                  )}
                 >
-                  <FileDown className="h-4 w-4" />
+                  <FileDown className="h-3.5 w-3.5" />
                   {quoteBusyKey === "enrolled"
                     ? "Generating Quotation..."
                     : "Download Course Quotation PDF"}
@@ -525,6 +679,21 @@ export default function LearnerDashboardPage() {
           Track RTO Licence →
         </Link>
       </div>
+
+      <LearnerPayModal
+        open={Boolean(payTarget)}
+        target={payTarget}
+        onClose={() => setPayTarget(null)}
+        onSuccess={({ amount, status, balanceDue }) => {
+          setStatusBanner(
+            status === "PAID"
+              ? `Payment of ${formatINR(amount)} received! Your invoice is now paid in full.`
+              : `Partial payment of ${formatINR(amount)} received! Remaining balance: ${formatINR(
+                  balanceDue
+                )}.`
+          );
+        }}
+      />
     </div>
   );
 }

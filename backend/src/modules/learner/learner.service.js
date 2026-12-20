@@ -1,7 +1,7 @@
 // Sooraj (Learner Portal) — Supabase queries & business logic.
 import { env } from "../../config/env.js";
 import { supabase } from "../../config/supabase.js";
-import { isLateCancellation } from "../../utils/businessRules.js";
+import { calculateGstInvoice, isLateCancellation } from "../../utils/businessRules.js";
 import { buildQuotationPdfBuffer } from "../../utils/quotationPdf.js";
 import { AppError } from "../../utils/response.js";
 import { wsManager } from "../../utils/websocket.js";
@@ -279,6 +279,348 @@ export async function getLearnerQuotationPdf(user, courseId = null) {
   return {
     buffer,
     filename: `firstgear-quotation-${quoteNo}.pdf`,
+  };
+}
+
+/**
+ * Pure payment amount validator for learner partial/full payments.
+ *  - FULL mode always charges exact remaining balance_due (server-authoritative).
+ *  - PARTIAL mode:
+ *      * First payment (amountPaid === 0): minimum 50% of total_amount (or full balance if smaller).
+ *      * Follow-up installment (amountPaid > 0): minimum Rs. 100 (or full balance if smaller).
+ *      * Never allows overpayment beyond remaining balance_due.
+ */
+export function validateLearnerPaymentAmount({
+  totalAmount,
+  amountPaid,
+  balanceDue,
+  mode = "FULL",
+  requestedAmount,
+}) {
+  const total = Number(Number(totalAmount || 0).toFixed(2));
+  const paid = Number(Number(amountPaid || 0).toFixed(2));
+  const balance = Number(Math.max(0, Number(balanceDue || 0)).toFixed(2));
+
+  if (balance <= 0.01) {
+    throw new AppError(409, "This invoice is already paid in full.", "ALREADY_PAID");
+  }
+
+  if (mode === "FULL") {
+    return {
+      amount: balance,
+      newAmountPaid: Number((paid + balance).toFixed(2)),
+      newBalanceDue: 0,
+      newStatus: "PAID",
+    };
+  }
+
+  const amt = Number(Number(requestedAmount || 0).toFixed(2));
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new AppError(400, "Enter a valid payment amount greater than Rs. 0.", "INVALID_AMOUNT");
+  }
+
+  if (amt > balance + 0.01) {
+    throw new AppError(
+      400,
+      `Payment amount cannot exceed your remaining balance of Rs. ${balance.toFixed(2)}.`,
+      "OVERPAYMENT"
+    );
+  }
+
+  const minPartial =
+    paid <= 0.01
+      ? Number(Math.min(balance, total * 0.5).toFixed(2))
+      : Number(Math.min(balance, 100).toFixed(2));
+
+  if (amt + 0.01 < minPartial) {
+    const rule =
+      paid <= 0.01
+        ? `Minimum first partial payment is 50% of the total course fee (Rs. ${minPartial.toFixed(2)}).`
+        : `Minimum follow-up installment is Rs. ${minPartial.toFixed(2)}.`;
+    throw new AppError(400, rule, "BELOW_MIN_PARTIAL");
+  }
+
+  const clampedAmt = Math.min(amt, balance);
+  const newAmountPaid = Number((paid + clampedAmt).toFixed(2));
+  const newBalanceDue = Math.max(0, Number((total - newAmountPaid).toFixed(2)));
+  const newStatus = newBalanceDue <= 0.01 ? "PAID" : "PARTIAL";
+
+  return {
+    amount: clampedAmt,
+    newAmountPaid,
+    newBalanceDue: newStatus === "PAID" ? 0 : newBalanceDue,
+    newStatus,
+  };
+}
+
+async function generateUniqueInvoiceNumber() {
+  const year = new Date().getUTCFullYear();
+  const { count } = await supabase.from("invoices").select("id", { count: "exact", head: true });
+  const base = (count || 0) + 1;
+  const candidate = `FG-${year}-${String(base).padStart(4, "0")}`;
+  const { data: existing } = await supabase
+    .from("invoices")
+    .select("id")
+    .eq("invoice_number", candidate)
+    .maybeSingle();
+  if (!existing) return candidate;
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `FG-${year}-${String(base).padStart(4, "0")}-${rand}`;
+}
+
+/**
+ * Self-enrolls a learner in a selected course and immediately generates a GST Tax Invoice.
+ * Supports enrolling in multiple distinct courses (e.g. Two-Wheeler AND Car).
+ */
+export async function enrollLearnerInCourse(user, courseId) {
+  if (!courseId) {
+    throw new AppError(400, "Please select a course.", "VALIDATION_ERROR");
+  }
+
+  const learner = await requireLearner(user, "id, user_id, parent_user_id");
+
+  const { data: course, error: courseErr } = await supabase
+    .from("courses")
+    .select(
+      "id, code, name, vehicle_kind, school_fee, govt_rto_fee, total_lessons, lesson_duration_mins, includes_licence_support, is_active"
+    )
+    .eq("id", courseId)
+    .maybeSingle();
+
+  if (courseErr) throw new AppError(500, courseErr.message, "DB_ERROR");
+  if (!course || !course.is_active) {
+    throw new AppError(404, "Selected course was not found or is inactive.", "COURSE_NOT_FOUND");
+  }
+
+  // Block duplicate active enrollment in the same course.
+  const { data: existingEnroll, error: exErr } = await supabase
+    .from("enrollments")
+    .select("id")
+    .eq("learner_id", learner.id)
+    .eq("course_id", course.id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+
+  if (exErr) throw new AppError(500, exErr.message, "DB_ERROR");
+  if (existingEnroll) {
+    throw new AppError(409, `You are already enrolled in ${course.name}.`, "ALREADY_ENROLLED");
+  }
+
+  const istToday = new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
+  const dueDate = new Date(Date.now() + IST_OFFSET_MS + 15 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  const { data: enrollment, error: enrollErr } = await supabase
+    .from("enrollments")
+    .insert({
+      learner_id: learner.id,
+      course_id: course.id,
+      status: "ACTIVE",
+      total_lessons: course.total_lessons,
+      lessons_completed: 0,
+      lessons_remaining: course.total_lessons,
+      extra_lessons_taken: 0,
+      start_date: istToday,
+    })
+    .select("id, course_id, status, total_lessons, lessons_completed, lessons_remaining, start_date")
+    .single();
+
+  if (enrollErr) throw new AppError(500, enrollErr.message, "DB_ERROR");
+
+  // Auto-generate matching GST Tax Invoice (roll back enrollment if invoice insert fails).
+  const gst = calculateGstInvoice(course.school_fee, course.govt_rto_fee ?? 0);
+  const invoiceNumber = await generateUniqueInvoiceNumber();
+
+  const { data: invoice, error: invErr } = await supabase
+    .from("invoices")
+    .insert({
+      invoice_number: invoiceNumber,
+      learner_id: learner.id,
+      enrollment_id: enrollment.id,
+      school_fee: gst.school_fee,
+      cgst_amount: gst.cgst_amount,
+      sgst_amount: gst.sgst_amount,
+      govt_rto_fee: gst.govt_rto_fee,
+      total_amount: gst.total_amount,
+      amount_paid: 0,
+      balance_due: gst.total_amount,
+      status: "UNPAID",
+      due_date: dueDate,
+    })
+    .select(
+      "id, invoice_number, school_fee, cgst_amount, sgst_amount, govt_rto_fee, total_amount, amount_paid, balance_due, status, due_date"
+    )
+    .single();
+
+  if (invErr) {
+    await supabase.from("enrollments").delete().eq("id", enrollment.id);
+    throw new AppError(500, invErr.message, "DB_ERROR");
+  }
+
+  // Non-blocking: create licence pipeline row if course includes licence support and none exists.
+  if (course.includes_licence_support) {
+    const { data: existingLic } = await supabase
+      .from("licence_applications")
+      .select("id")
+      .eq("learner_id", learner.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (!existingLic) {
+      await supabase.from("licence_applications").insert({
+        learner_id: learner.id,
+        enrollment_id: enrollment.id,
+        stage: "DOCUMENTS_PENDING",
+        rto_office: "Pune RTO (MH-12)",
+      });
+    }
+  }
+
+  wsManager.broadcastEvent(
+    "enrollment.created",
+    {
+      enrollment_id: enrollment.id,
+      learner_id: learner.id,
+      course_id: course.id,
+      course_name: course.name,
+      invoice_id: invoice.id,
+    },
+    { targetRoles: ["ADMIN", "STAFF", "PARENT"], userIds: [user.id] }
+  );
+
+  return {
+    enrollment: { ...enrollment, course },
+    invoice,
+  };
+}
+
+/**
+ * Records a learner's own partial or full payment against their invoice using
+ * optimistic locking and rollback safety so balances, status, and revenue stay exact.
+ */
+export async function payLearnerInvoice(
+  user,
+  { invoice_id, mode = "FULL", amount, method = "UPI", reference_no = "" }
+) {
+  if (!["UPI", "CARD", "CASH"].includes(method)) {
+    throw new AppError(400, "Invalid payment method.", "VALIDATION_ERROR");
+  }
+  if (!["PARTIAL", "FULL"].includes(mode)) {
+    throw new AppError(400, "Payment mode must be PARTIAL or FULL.", "VALIDATION_ERROR");
+  }
+
+  const learner = await requireLearner(user, "id, user_id, parent_user_id");
+
+  // Resolve target invoice (either specified invoice_id or latest unpaid/partial invoice)
+  let query = supabase
+    .from("invoices")
+    .select(
+      "id, invoice_number, learner_id, total_amount, amount_paid, balance_due, status"
+    )
+    .eq("learner_id", learner.id);
+
+  if (invoice_id) {
+    query = query.eq("id", invoice_id);
+  } else {
+    query = query.in("status", ["UNPAID", "PARTIAL"]).order("created_at", { ascending: false }).limit(1);
+  }
+
+  const { data: invoice, error: invErr } = await query.maybeSingle();
+  if (invErr) throw new AppError(500, invErr.message, "DB_ERROR");
+  if (!invoice) {
+    throw new AppError(404, "No pending invoice found to pay.", "INVOICE_NOT_FOUND");
+  }
+
+  const calc = validateLearnerPaymentAmount({
+    totalAmount: invoice.total_amount,
+    amountPaid: invoice.amount_paid,
+    balanceDue: invoice.balance_due,
+    mode,
+    requestedAmount: amount,
+  });
+
+  const cleanRef =
+    String(reference_no || "").trim() ||
+    `FG-${method}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+  const { data: payment, error: payErr } = await supabase
+    .from("payments")
+    .insert({
+      invoice_id: invoice.id,
+      amount: calc.amount,
+      method,
+      reference_no: cleanRef,
+      received_by_user_id: user.id,
+      paid_at: new Date().toISOString(),
+    })
+    .select("id, invoice_id, amount, method, reference_no, paid_at")
+    .single();
+
+  if (payErr) throw new AppError(500, payErr.message, "DB_ERROR");
+
+  // Optimistic lock on previous amount_paid so double-clicks cannot double-apply.
+  const { data: updatedInvoice, error: updErr } = await supabase
+    .from("invoices")
+    .update({
+      amount_paid: calc.newAmountPaid,
+      balance_due: calc.newBalanceDue,
+      status: calc.newStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", invoice.id)
+    .eq("amount_paid", invoice.amount_paid)
+    .select(
+      "id, invoice_number, total_amount, amount_paid, balance_due, status"
+    )
+    .maybeSingle();
+
+  if (updErr || !updatedInvoice) {
+    await supabase.from("payments").delete().eq("id", payment.id);
+    throw new AppError(
+      409,
+      "Payment could not be applied because the invoice was just updated. Please refresh and try again.",
+      "PAYMENT_CONFLICT"
+    );
+  }
+
+  // Non-blocking notifications for learner & linked parent.
+  const notifyUsers = [user.id, learner.parent_user_id].filter(Boolean);
+  if (notifyUsers.length > 0) {
+    const title = calc.newStatus === "PAID" ? "Invoice Paid in Full" : "Partial Payment Received";
+    const message =
+      calc.newStatus === "PAID"
+        ? `Received Rs. ${calc.amount.toFixed(2)} via ${method} for ${invoice.invoice_number}. Your account is settled.`
+        : `Received Rs. ${calc.amount.toFixed(2)} via ${method} for ${invoice.invoice_number}. Balance due: Rs. ${calc.newBalanceDue.toFixed(2)}.`;
+    await supabase.from("notifications").insert(
+      notifyUsers.map((uid) => ({
+        user_id: uid,
+        title,
+        message,
+        category: "PAYMENT",
+      }))
+    );
+  }
+
+  wsManager.broadcastEvent(
+    "payment.recorded",
+    {
+      invoice_id: updatedInvoice.id,
+      invoice_number: updatedInvoice.invoice_number,
+      payment_id: payment.id,
+      amount: payment.amount,
+      status: updatedInvoice.status,
+      balance_due: updatedInvoice.balance_due,
+    },
+    {
+      targetRoles: ["ADMIN", "STAFF", "PARENT"],
+      userIds: notifyUsers,
+    }
+  );
+
+  return {
+    payment,
+    invoice: updatedInvoice,
   };
 }
 

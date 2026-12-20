@@ -6,9 +6,11 @@ import {
   bookLesson,
   cancelLesson,
   dashboard,
+  enrollCourse,
   invoiceDetail,
   lessons,
   licence,
+  payInvoice,
   payments,
   postLicenceReview,
   profile,
@@ -29,6 +31,8 @@ export const learnerRoutes = Router();
 learnerRoutes.use(authenticate, requireRoles("LEARNER"));
 learnerRoutes.get("/dashboard", dashboard);
 learnerRoutes.get("/quotation/pdf", quotationPdf);
+learnerRoutes.post("/enroll", enrollCourse);
+learnerRoutes.post("/payments/pay", payInvoice);
 learnerRoutes.get("/profile", profile);
 learnerRoutes.patch("/profile", updateProfile);
 learnerRoutes.post("/profile/documents", uploadDocuments);

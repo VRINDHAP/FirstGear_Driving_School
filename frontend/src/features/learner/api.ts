@@ -80,4 +80,47 @@ export const learnerApi = {
   getPayments: () => apiRequest<LearnerInvoice[]>("/learner/payments"),
   getInvoiceById: (id: string) =>
     apiRequest<LearnerInvoice>(`/learner/invoices/${id}`),
+  enrollCourse: (course_id: string) =>
+    apiRequest<{
+      enrollment: {
+        id: string;
+        course_id: string;
+        status: string;
+        total_lessons: number;
+        lessons_completed: number;
+        lessons_remaining: number;
+      };
+      invoice: LearnerInvoice;
+    }>("/learner/enroll", {
+      method: "POST",
+      body: JSON.stringify({ course_id }),
+    }),
+  payInvoice: (payload: {
+    invoice_id?: string;
+    mode: "PARTIAL" | "FULL";
+    amount?: number;
+    method: "UPI" | "CARD" | "CASH";
+    reference_no?: string;
+  }) =>
+    apiRequest<{
+      payment: {
+        id: string;
+        invoice_id: string;
+        amount: number;
+        method: string;
+        reference_no: string;
+        paid_at: string;
+      };
+      invoice: {
+        id: string;
+        invoice_number: string;
+        total_amount: number;
+        amount_paid: number;
+        balance_due: number;
+        status: string;
+      };
+    }>("/learner/payments/pay", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

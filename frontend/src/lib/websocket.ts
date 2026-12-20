@@ -4,7 +4,15 @@ import { getAccessToken } from "@/lib/auth";
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000/ws";
 
 const EVENT_QUERY_MAP: Record<string, string[][]> = {
-  "lesson.booked": [["timetable"], ["lessons"], ["slots"]],
+  "lesson.booked": [["timetable"], ["lessons"], ["slots"], ["scheduling", "slots"]],
+  "enrollment.created": [
+    ["learner", "dashboard"],
+    ["learner", "payments"],
+    ["scheduling", "slots"],
+    ["invoices"],
+    ["admin", "dashboard"],
+    ["staff", "dashboard"],
+  ],
   "lesson.rescheduled": [["timetable"], ["lessons"], ["slots"]],
   "lesson.cancelled": [["timetable"], ["lessons"], ["learner", "dashboard"]],
   "lesson.completed": [["lessons"], ["progress"], ["attendance"]],

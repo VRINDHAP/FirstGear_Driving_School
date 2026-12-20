@@ -3,6 +3,7 @@ import { sendSuccess } from "../../utils/response.js";
 import {
   bookLearnerLesson,
   cancelLearnerLesson,
+  enrollLearnerInCourse,
   getAvailableSlots,
   getDashboardSummary,
   getLearnerInvoiceById,
@@ -14,6 +15,7 @@ import {
   getLearnerQuotationPdf,
   getQuizAttempts,
   getQuizQuestions,
+  payLearnerInvoice,
   rescheduleLearnerLesson,
   saveLearnerDocuments,
   saveLearnerSignature,
@@ -194,6 +196,24 @@ export async function cancelLesson(req, res, next) {
   try {
     const data = await cancelLearnerLesson(req.user, req.params.id, req.body);
     return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function enrollCourse(req, res, next) {
+  try {
+    const data = await enrollLearnerInCourse(req.user, req.body?.course_id);
+    return sendSuccess(res, data, "Course selected and invoice created", 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function payInvoice(req, res, next) {
+  try {
+    const data = await payLearnerInvoice(req.user, req.body || {});
+    return sendSuccess(res, data, "Payment recorded successfully", 201);
   } catch (err) {
     return next(err);
   }

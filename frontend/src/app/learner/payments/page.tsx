@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { CheckCircle2, CreditCard, Download } from "lucide-react";
+import {
+  LearnerPayModal,
+  type LearnerPayTarget,
+} from "@/features/learner/components/learner-pay-modal";
 import { useLearnerPayments } from "@/features/learner/hooks/use-learner-payments";
 import { downloadInvoicePdf } from "@/lib/download-pdf";
 
@@ -23,6 +27,8 @@ export default function LearnerPaymentsPage() {
   const { data: invoices, isLoading, isError, refetch } = useLearnerPayments();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [payTarget, setPayTarget] = useState<LearnerPayTarget | null>(null);
+  const [paySuccessMsg, setPaySuccessMsg] = useState<string | null>(null);
 
   const handleDownloadPdf = async (id: string, invoiceNumber: string) => {
     setPdfError(null);
@@ -84,6 +90,16 @@ export default function LearnerPaymentsPage() {
         )}
       </div>
 
+      {paySuccessMsg && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{paySuccessMsg}</span>
+        </div>
+      )}
+
       {pdfError && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 print:hidden">
           {pdfError}
@@ -120,6 +136,24 @@ export default function LearnerPaymentsPage() {
                   >
                     {inv.status}
                   </span>
+                  {inv.status !== "PAID" && Number(inv.balance_due) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayTarget({
+                          invoiceId: inv.id,
+                          invoiceNumber: inv.invoice_number,
+                          totalAmount: Number(inv.total_amount),
+                          amountPaid: Number(inv.amount_paid),
+                          balanceDue: Number(inv.balance_due),
+                        })
+                      }
+                      className="fg-press inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:border-zinc-950 print:hidden"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" />
+                      Pay Now
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={downloadingId === inv.id}
@@ -196,6 +230,21 @@ export default function LearnerPaymentsPage() {
           ))}
         </div>
       )}
+
+      <LearnerPayModal
+        open={Boolean(payTarget)}
+        target={payTarget}
+        onClose={() => setPayTarget(null)}
+        onSuccess={({ amount, status, balanceDue }) => {
+          setPaySuccessMsg(
+            status === "PAID"
+              ? `Payment of ${formatINR(amount)} recorded! Invoice is now paid in full.`
+              : `Partial payment of ${formatINR(amount)} recorded. Remaining balance: ${formatINR(
+                  balanceDue
+                )}.`
+          );
+        }}
+      />
     </div>
   );
 }
