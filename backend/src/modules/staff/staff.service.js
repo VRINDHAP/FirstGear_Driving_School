@@ -843,7 +843,12 @@ export async function updateAdmissionStatus(enrollmentId, status) {
 // ============================================================================
 // 6. TIMETABLE MODULE (List, Create Lesson Slot, Update Lesson Status)
 // ============================================================================
-export async function getTimetable({ date = "", status = "" } = {}) {
+export async function getTimetable({
+  date = "",
+  status = "",
+  instructor_id = "",
+  vehicle_id = "",
+} = {}) {
   let lessonsQuery = supabase
     .from("lessons")
     .select(
@@ -870,6 +875,14 @@ export async function getTimetable({ date = "", status = "" } = {}) {
     lessonsQuery = lessonsQuery.eq("status", status);
   }
 
+  if (instructor_id !== "") {
+    lessonsQuery = lessonsQuery.eq("instructor_id", instructor_id);
+  }
+
+  if (vehicle_id !== "") {
+    lessonsQuery = lessonsQuery.eq("vehicle_id", vehicle_id);
+  }
+
   const [lessonsRes, learnersRes, instructorsRes, vehiclesRes] = await Promise.all([
     lessonsQuery,
     supabase
@@ -889,7 +902,12 @@ export async function getTimetable({ date = "", status = "" } = {}) {
       .order("code", { ascending: true }),
   ]);
 
-  if (lessonsRes.error) throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
+  if (lessonsRes.error) {
+    if (lessonsRes.error.code === "22P02") {
+      throw new AppError(400, "Invalid filter ID format.", "VALIDATION_ERROR");
+    }
+    throw new AppError(500, lessonsRes.error.message, "DB_ERROR");
+  }
   if (learnersRes.error) throw new AppError(500, learnersRes.error.message, "DB_ERROR");
   if (instructorsRes.error) throw new AppError(500, instructorsRes.error.message, "DB_ERROR");
   if (vehiclesRes.error) throw new AppError(500, vehiclesRes.error.message, "DB_ERROR");
@@ -1009,18 +1027,102 @@ export async function createLessonSlot(data) {
   return insertRes.data;
 }
 
-export async function updateLessonStatus(lessonId, { status, cancellation_reason }) {
+export async function updateLessonStatus(lessonId, data = {}) {
   const updates = {
-    status,
     updated_at: new Date().toISOString(),
   };
 
-  if (status === "CANCELLED" || status === "LATE_CANCELLED") {
-    updates.cancelled_at = new Date().toISOString();
-    updates.cancellation_reason =
-      cancellation_reason && String(cancellation_reason).trim() !== ""
-        ? String(cancellation_reason).trim()
+  if (Object.prototype.hasOwnProperty.call(data, "status") && data.status) {
+    updates.status = data.status;
+    if (data.status === "CANCELLED" || data.status === "LATE_CANCELLED") {
+      updates.cancelled_at = new Date().toISOString();
+      if (Object.prototype.hasOwnProperty.call(data, "cancellation_reason")) {
+        updates.cancellation_reason =
+          data.cancellation_reason && String(data.cancellation_reason).trim() !== ""
+            ? String(data.cancellation_reason).trim()
+            : null;
+      }
+    } else if (data.status === "SCHEDULED" || data.status === "IN_PROGRESS") {
+      updates.cancelled_at = null;
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "cancellation_reason") && !updates.cancellation_reason) {
+    if (data.status === "CANCELLED" || data.status === "LATE_CANCELLED") {
+      updates.cancellation_reason =
+        data.cancellation_reason && String(data.cancellation_reason).trim() !== ""
+          ? String(data.cancellation_reason).trim()
+          : null;
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "instructor_id") && data.instructor_id) {
+    updates.instructor_id = String(data.instructor_id).trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "vehicle_id") && data.vehicle_id) {
+    updates.vehicle_id = String(data.vehicle_id).trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "lesson_kind") && data.lesson_kind) {
+    updates.lesson_kind = data.lesson_kind;
+    updates.is_extra_lesson = data.lesson_kind === "EXTRA";
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "pickup_required")) {
+    updates.pickup_required = Boolean(data.pickup_required);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "pickup_address")) {
+    updates.pickup_address =
+      data.pickup_address && String(data.pickup_address).trim() !== ""
+        ? String(data.pickup_address).trim()
         : null;
+  }
+
+  // If rescheduling start_time or duration_mins, recompute end_time consistently.
+  const hasStart = Object.prototype.hasOwnProperty.call(data, "start_time") && data.start_time;
+  const hasDuration =
+    Object.prototype.hasOwnProperty.call(data, "duration_mins") &&
+    data.duration_mins !== undefined &&
+    data.duration_mins !== null &&
+    data.duration_mins !== "";
+
+  if (hasStart || hasDuration) {
+    const currentRes = await supabase
+      .from("lessons")
+      .select("start_time, duration_mins")
+      .eq("id", lessonId)
+      .maybeSingle();
+
+    if (currentRes.error) {
+      if (currentRes.error.code === "22P02") {
+        throw new AppError(400, "Invalid lesson ID format.", "VALIDATION_ERROR");
+      }
+      throw new AppError(500, currentRes.error.message, "DB_ERROR");
+    }
+    if (!currentRes.data) {
+      throw new AppError(404, "Lesson not found.", "NOT_FOUND");
+    }
+
+    const nextStart = hasStart ? new Date(data.start_time) : new Date(currentRes.data.start_time);
+    if (Number.isNaN(nextStart.getTime())) {
+      throw new AppError(400, "Invalid lesson start time.", "VALIDATION_ERROR");
+    }
+
+    const nextDuration = hasDuration ? Number(data.duration_mins) : Number(currentRes.data.duration_mins || 45);
+    if (!Number.isFinite(nextDuration) || nextDuration <= 0 || nextDuration > 240) {
+      throw new AppError(400, "Duration must be between 1 and 240 minutes.", "VALIDATION_ERROR");
+    }
+
+    const nextEnd = new Date(nextStart.getTime() + nextDuration * 60 * 1000);
+    updates.start_time = nextStart.toISOString();
+    updates.end_time = nextEnd.toISOString();
+    updates.duration_mins = nextDuration;
+  }
+
+  if (Object.keys(updates).length === 1) {
+    throw new AppError(400, "No valid lesson fields provided to update.", "VALIDATION_ERROR");
   }
 
   const result = await supabase
@@ -1042,8 +1144,19 @@ export async function updateLessonStatus(lessonId, { status, cancellation_reason
     .maybeSingle();
 
   if (result.error) {
-    if (result.error.code === "22P02") {
-      throw new AppError(400, "Invalid lesson ID format.", "VALIDATION_ERROR");
+    if (result.error.code === "23P01") {
+      throw new AppError(
+        409,
+        "This instructor or vehicle is already booked during the selected time slot.",
+        "BOOKING_CONFLICT"
+      );
+    }
+    if (result.error.code === "22P02" || result.error.code === "23503") {
+      throw new AppError(
+        400,
+        "Invalid lesson, instructor, or vehicle ID.",
+        "VALIDATION_ERROR"
+      );
     }
     throw new AppError(500, result.error.message, "DB_ERROR");
   }

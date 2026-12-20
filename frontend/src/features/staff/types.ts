@@ -389,9 +389,23 @@ export interface CreateLessonInput {
   pickup_address?: string;
 }
 
+export interface TimetableFilters {
+  date?: string;
+  status?: string;
+  instructor_id?: string;
+  vehicle_id?: string;
+}
+
 export interface UpdateLessonStatusInput {
-  status: LessonStatus;
+  status?: LessonStatus;
   cancellation_reason?: string;
+  instructor_id?: string;
+  vehicle_id?: string;
+  lesson_kind?: LessonKind;
+  start_time?: string;
+  duration_mins?: number;
+  pickup_required?: boolean;
+  pickup_address?: string;
 }
 
 // ============================================================================

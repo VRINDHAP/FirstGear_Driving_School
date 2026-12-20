@@ -106,13 +106,26 @@ export async function updateAdmissionStatus(id: string, status: EnrollmentStatus
 }
 
 // 9. Timetable (GET/POST /staff/timetable, PATCH /staff/timetable/:id).
-export async function fetchTimetable(filters: { date?: string; status?: string } = {}) {
+export async function fetchTimetable(
+  filters: {
+    date?: string;
+    status?: string;
+    instructor_id?: string;
+    vehicle_id?: string;
+  } = {}
+) {
   const params = new URLSearchParams();
   if (filters.date && filters.date.trim() !== "") {
     params.set("date", filters.date.trim());
   }
   if (filters.status && filters.status !== "ALL") {
     params.set("status", filters.status);
+  }
+  if (filters.instructor_id && filters.instructor_id.trim() !== "") {
+    params.set("instructor_id", filters.instructor_id.trim());
+  }
+  if (filters.vehicle_id && filters.vehicle_id.trim() !== "") {
+    params.set("vehicle_id", filters.vehicle_id.trim());
   }
   const qs = params.toString();
   const path = qs ? "/staff/timetable?" + qs : "/staff/timetable";
