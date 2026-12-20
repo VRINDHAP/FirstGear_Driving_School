@@ -1,44 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AlertCircle, RefreshCw } from "lucide-react";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useStaffDashboard } from "@/features/staff/hooks/use-staff-dashboard";
 import { formatINR } from "@/lib/utils";
-
-const QUICK_LINKS = [
-  {
-    title: "Enquiries",
-    description: "Capture calls, walk-ins, and WhatsApp leads.",
-    href: "/staff/enquiries",
-  },
-  {
-    title: "Admissions",
-    description: "Convert enquiries and assign learners to courses.",
-    href: "/staff/admissions",
-  },
-  {
-    title: "Learners",
-    description: "Search learners and update profile or KYC details.",
-    href: "/staff/learners",
-  },
-  {
-    title: "Timetable",
-    description: "Schedule lesson slots and track lesson status.",
-    href: "/staff/timetable",
-  },
-  {
-    title: "Licence Tracking",
-    description: "Update LLR/DL stages and RTO test dates.",
-    href: "/staff/licence-tracking",
-  },
-  {
-    title: "Payments",
-    description: "View invoices and record Cash, Card, or UPI payments.",
-    href: "/staff/payments",
-  },
-];
 
 export default function StaffDashboardPage() {
   const { data, isLoading, isError, error, refetch } = useStaffDashboard();
@@ -158,33 +124,6 @@ export default function StaffDashboardPage() {
           </CardHeader>
         </Card>
       </div>
-
-      {/* Quick Links */}
-      <Card className="border-slate-200 bg-white shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-lg text-slate-900">Quick Actions</CardTitle>
-          <CardDescription className="text-slate-500">
-            Jump directly to any Staff Desk page.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {QUICK_LINKS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="group flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 p-4 transition-colors hover:border-blue-300 hover:bg-blue-50/40"
-              >
-                <div>
-                  <p className="font-medium text-slate-900">{item.title}</p>
-                  <p className="text-xs text-slate-500">{item.description}</p>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600" />
-              </Link>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }
