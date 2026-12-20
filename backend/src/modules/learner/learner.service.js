@@ -784,7 +784,7 @@ export async function getLearnerLessons(user) {
       cancelled_at,
       cancellation_reason,
       vehicles ( id, code, model_name, registration_no, vehicle_kind ),
-      instructors ( id, users ( full_name, phone, gender ) )
+      instructors ( id, shift, users ( full_name, phone, gender ) )
       `
     )
     .eq("learner_id", learner.id)
@@ -1427,12 +1427,15 @@ export async function bookLearnerLesson(user, payload) {
 
 export async function rescheduleLearnerLesson(user, lessonId, { start_time, duration_mins }) {
   if (!start_time) {
-    throw new AppError(400, "start_time is required", "BAD_REQUEST");
+    throw new AppError(400, "Please choose a new date and time.", "BAD_REQUEST");
   }
 
-  const startDate = new Date(start_time);
+  // If a naive ISO string without timezone offset is sent, interpret it in IST (+05:30).
+  const rawStart = String(start_time).trim();
+  const hasTz = /(Z|[+-]\d{2}:\d{2})$/i.test(rawStart);
+  const startDate = new Date(hasTz ? rawStart : `${rawStart}+05:30`);
   if (Number.isNaN(startDate.getTime()) || startDate.getTime() <= Date.now()) {
-    throw new AppError(400, "start_time must be a valid future timestamp", "BAD_REQUEST");
+    throw new AppError(400, "Please choose a valid future date and time.", "BAD_REQUEST");
   }
 
   const learner = await requireLearner(user, "id");
@@ -1449,19 +1452,19 @@ export async function rescheduleLearnerLesson(user, lessonId, { start_time, dura
   if (findError) throw new AppError(500, findError.message, "DB_ERROR");
   if (!lesson) throw new AppError(404, "Lesson not found", "NOT_FOUND");
   if (lesson.status !== "SCHEDULED") {
-    throw new AppError(400, "Only SCHEDULED lessons can be rescheduled", "BAD_REQUEST");
+    throw new AppError(400, "Only scheduled lessons can be rescheduled.", "BAD_REQUEST");
   }
 
   // #9: Enforce 3-hour late-reschedule cutoff, leave/breakdown status, operating hours, and shift window.
   if (isLateCancellation(lesson.start_time, new Date())) {
     throw new AppError(
       409,
-      "Lessons cannot be rescheduled less than 3 hours before the start time.",
+      "Lessons cannot be rescheduled less than 3 hours before the current start time. Please contact the FirstGear desk.",
       "LATE_RESCHEDULE"
     );
   }
   if (lesson.instructors?.is_on_leave) {
-    throw new AppError(409, "Your assigned instructor is currently on leave. Please contact the desk.", "INSTRUCTOR_ON_LEAVE");
+    throw new AppError(409, "Your assigned instructor is currently on leave. Please contact the desk to reassign.", "INSTRUCTOR_ON_LEAVE");
   }
   if (lesson.vehicles?.status && lesson.vehicles.status !== "AVAILABLE") {
     throw new AppError(
@@ -1474,6 +1477,11 @@ export async function rescheduleLearnerLesson(user, lessonId, { start_time, dura
   const newDuration = Number(duration_mins) || lesson.duration_mins;
   const endDate = new Date(startDate.getTime() + newDuration * 60 * 1000);
 
+  // Prevent rescheduling to the exact same slot.
+  if (Math.abs(startDate.getTime() - new Date(lesson.start_time).getTime()) < 60_000) {
+    throw new AppError(400, "Please pick a different date or time from your current slot.", "SAME_TIME");
+  }
+
   const startIst = new Date(startDate.getTime() + IST_OFFSET_MS);
   const endIst = new Date(endDate.getTime() + IST_OFFSET_MS);
   const startMin = startIst.getUTCHours() * 60 + startIst.getUTCMinutes();
@@ -1484,7 +1492,17 @@ export async function rescheduleLearnerLesson(user, lessonId, { start_time, dura
   const shiftKey = lesson.instructors?.shift || "FULL_DAY";
   const [shiftStart, shiftEnd] = SHIFT_WINDOWS[shiftKey] || SHIFT_WINDOWS.FULL_DAY;
   if (startMin < shiftStart || endMin > shiftEnd) {
-    throw new AppError(409, "Selected time is outside your instructor's shift hours.", "INSTRUCTOR_OFF_SHIFT");
+    const label =
+      shiftKey === "MORNING"
+        ? "Morning (6:00 AM – 1:00 PM)"
+        : shiftKey === "EVENING"
+          ? "Evening (1:00 PM – 8:00 PM)"
+          : "Full Day (6:00 AM – 8:00 PM)";
+    throw new AppError(
+      409,
+      `Selected time is outside your instructor's shift hours (${label}).`,
+      "INSTRUCTOR_OFF_SHIFT"
+    );
   }
 
   const { data: conflicts, error: conflictError } = await supabase

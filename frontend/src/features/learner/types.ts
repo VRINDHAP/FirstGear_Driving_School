@@ -130,6 +130,7 @@ export interface LearnerLesson {
   } | null;
   instructors: {
     id: string;
+    shift?: string;
     users: {
       full_name: string;
       phone: string;
