@@ -12,7 +12,7 @@ const STAFF_NAV: PortalNavItem[] = [
 
 export default function StaffLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell portalTitle="Staff / Tutor Desk" portalBadge="Office" navItems={STAFF_NAV}>
+    <PortalShell portalTitle="Staff" portalBadge="Office" navItems={STAFF_NAV}>
       {children}
     </PortalShell>
   );

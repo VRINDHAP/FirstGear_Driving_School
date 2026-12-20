@@ -15,7 +15,7 @@ export default function StaffDashboardPage() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Office Staff &amp; Tutor Desk Dashboard
+            Office Staff
           </h1>
           <p className="text-sm text-slate-500">
             Live overview of enquiries, active learners, upcoming lessons, licences, and pending dues.
