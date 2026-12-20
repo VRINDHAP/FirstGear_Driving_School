@@ -24,6 +24,7 @@ import {
   submitLicenceReview,
   submitQuizAttempt,
   updateLearnerProfile,
+  uploadLearnerDocumentFile,
 } from "./learner.service.js";
 
 export async function dashboard(req, res, next) {
@@ -153,6 +154,18 @@ export async function uploadDocuments(req, res, next) {
   try {
     const data = await saveLearnerDocuments(req.user, req.body);
     return sendSuccess(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function uploadDocumentFile(req, res, next) {
+  try {
+    const data = await uploadLearnerDocumentFile(req.user, {
+      docType: req.body?.doc_type,
+      file: req.file,
+    });
+    return sendSuccess(res, data, "Document uploaded successfully");
   } catch (err) {
     return next(err);
   }

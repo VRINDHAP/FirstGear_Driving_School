@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { validateLearnerPaymentAmount } from "../src/modules/learner/learner.service.js";
+import {
+  computeKycSummary,
+  validateLearnerPaymentAmount,
+} from "../src/modules/learner/learner.service.js";
 
 describe("learner partial & full payment validation rules", () => {
   it("FULL mode charges exact remaining balance and marks PAID", () => {
@@ -116,5 +119,45 @@ describe("learner partial & full payment validation rules", () => {
     assert.equal(ok.amount, 30);
     assert.equal(ok.newBalanceDue, 0);
     assert.equal(ok.newStatus, "PAID");
+  });
+});
+
+describe("learner KYC completeness state machine", () => {
+  it("returns INCOMPLETE when any of the 4 items is missing", () => {
+    const res = computeKycSummary({
+      id_proof_url: "https://example.com/id.jpg",
+      address_proof_url: null,
+      photo_url: "https://example.com/photo.jpg",
+      digital_signature_url: null,
+      kyc_verified: false,
+    });
+    assert.equal(res.kyc_status, "INCOMPLETE");
+    assert.equal(res.completed_count, 2);
+    assert.equal(res.completion_percent, 50);
+    assert.deepEqual(res.missing_items, ["Address Proof", "Digital Signature"]);
+  });
+
+  it("returns UNDER_REVIEW when all 4 items are present but not yet approved", () => {
+    const res = computeKycSummary({
+      id_proof_url: "id",
+      address_proof_url: "addr",
+      photo_url: "photo",
+      digital_signature_url: "sig",
+      kyc_verified: false,
+    });
+    assert.equal(res.kyc_status, "UNDER_REVIEW");
+    assert.equal(res.completed_count, 4);
+    assert.equal(res.completion_percent, 100);
+  });
+
+  it("returns VERIFIED once approved by Admin/Staff", () => {
+    const res = computeKycSummary({
+      id_proof_url: "id",
+      address_proof_url: "addr",
+      photo_url: "photo",
+      digital_signature_url: "sig",
+      kyc_verified: true,
+    });
+    assert.equal(res.kyc_status, "VERIFIED");
   });
 });

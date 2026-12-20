@@ -6,11 +6,16 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useRegister } from "@/features/auth/hooks/use-auth";
 import { getPortalHomeByRole } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { GenderType } from "@/types/shared";
+
+const GENDER_OPTIONS: { value: GenderType; label: string }[] = [
+  { value: "FEMALE", label: "Female" },
+  { value: "MALE", label: "Male" },
+  { value: "OTHER", label: "Other" },
+];
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -62,92 +67,103 @@ export default function RegisterPage() {
   const errorMessage =
     localError ?? (registerMutation.isError ? registerMutation.error.message : null);
 
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-4 py-10">
-      <Card className="w-full max-w-md rounded-2xl border-zinc-200 bg-white shadow-sm">
-        <CardHeader className="space-y-3 pb-4">
-          <BrandLogo href="/" subtitle="Driving School · Pune" />
-          <div className="space-y-1 pt-1">
-            <CardTitle className="text-2xl font-bold tracking-[-0.025em] text-zinc-950">
-              Create account
-            </CardTitle>
-            <CardDescription className="text-sm leading-relaxed text-zinc-500">
-              Sign up as a learner. Staff and instructor accounts are issued via one-time invite link.
-            </CardDescription>
-          </div>
-        </CardHeader>
+  const inputClass =
+    "h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-950 focus:bg-white focus:outline-none";
 
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-8">
+      <div className="w-full max-w-[420px] rounded-2xl border border-zinc-200 bg-white p-7 shadow-sm sm:p-8">
+        <div className="mb-6 space-y-4">
+          <BrandLogo href="/" subtitle="Driving School · Pune" compact />
+          <div>
+            <h1 className="text-xl font-bold tracking-[-0.025em] text-zinc-950">
+              Create account
+            </h1>
+            <p className="mt-1 text-[13px] text-zinc-500">
+              Learner signup — takes less than a minute.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="reg-name" className="text-xs font-medium text-zinc-600">
+              Full name
+            </label>
+            <input
+              id="reg-name"
+              type="text"
+              required
+              minLength={2}
+              autoComplete="name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Aarav Deshmukh"
+              className={inputClass}
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="reg-name" className="text-xs font-semibold text-zinc-700">
-                Full Name
+              <label htmlFor="reg-email" className="text-xs font-medium text-zinc-600">
+                Email
               </label>
               <input
-                id="reg-name"
-                type="text"
+                id="reg-email"
+                type="email"
                 required
-                minLength={2}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Aarav Deshmukh"
-                className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className={inputClass}
               />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="reg-email" className="text-xs font-semibold text-zinc-700">
-                  Email
-                </label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="reg-phone" className="text-xs font-semibold text-zinc-700">
-                  Phone Number
-                </label>
-                <input
-                  id="reg-phone"
-                  type="tel"
-                  required
-                  minLength={10}
-                  maxLength={20}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="9876543210"
-                  className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-            </div>
-
             <div className="space-y-1.5">
-              <label htmlFor="reg-gender" className="text-xs font-semibold text-zinc-700">
-                Gender
+              <label htmlFor="reg-phone" className="text-xs font-medium text-zinc-600">
+                Phone
               </label>
-              <select
-                id="reg-gender"
-                value={gender}
-                onChange={(e) => setGender(e.target.value as GenderType)}
-                className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-              >
-                <option value="OTHER">Prefer not to say</option>
-                <option value="FEMALE">Female</option>
-                <option value="MALE">Male</option>
-              </select>
+              <input
+                id="reg-phone"
+                type="tel"
+                required
+                minLength={10}
+                maxLength={20}
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="9876543210"
+                className={inputClass}
+              />
             </div>
+          </div>
 
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-zinc-600">Gender</span>
+            <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-zinc-100 p-1">
+              {GENDER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setGender(opt.value)}
+                  aria-pressed={gender === opt.value}
+                  className={cn(
+                    "fg-press h-8 rounded-md text-xs font-medium transition-all",
+                    gender === opt.value
+                      ? "bg-white text-zinc-950 shadow-sm"
+                      : "text-zinc-500 hover:text-zinc-900"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="reg-password" className="text-xs font-semibold text-zinc-700">
+              <label htmlFor="reg-password" className="text-xs font-medium text-zinc-600">
                 Password
               </label>
               <div className="relative">
@@ -162,14 +178,14 @@ export default function RegisterPage() {
                     setPassword(e.target.value);
                     setLocalError(null);
                   }}
-                  placeholder="Minimum 6 characters"
-                  className="h-11 w-full rounded-lg border border-zinc-300 bg-white pl-3 pr-10 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                  placeholder="Min 6 chars"
+                  className={cn(inputClass, "pr-9")}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Hide passwords" : "Show passwords"}
-                  className="absolute right-2.5 top-3 text-zinc-400 hover:text-zinc-900"
+                  className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-900"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -177,8 +193,8 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="reg-confirm-password" className="text-xs font-semibold text-zinc-700">
-                Confirm Password
+              <label htmlFor="reg-confirm-password" className="text-xs font-medium text-zinc-600">
+                Confirm
               </label>
               <input
                 id="reg-confirm-password"
@@ -191,67 +207,66 @@ export default function RegisterPage() {
                   setConfirmPassword(e.target.value);
                   setLocalError(null);
                 }}
-                placeholder="Re-enter your password"
+                placeholder="Re-enter"
                 className={cn(
-                  "h-11 w-full rounded-lg border bg-white px-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1",
-                  passwordsEntered && !passwordsMatch
-                    ? "border-red-400 focus:border-red-500 focus:ring-red-500"
-                    : "border-zinc-300 focus:border-zinc-950 focus:ring-zinc-950"
+                  inputClass,
+                  passwordsEntered && !passwordsMatch && "border-red-400 focus:border-red-500"
                 )}
               />
-              {passwordsEntered && (
-                <p
-                  className={cn(
-                    "flex items-center gap-1.5 text-xs font-medium",
-                    passwordsMatch ? "text-emerald-700" : "text-red-600"
-                  )}
-                >
-                  {passwordsMatch ? (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Passwords match
-                    </>
-                  ) : (
-                    <>
-                      <AlertCircle className="h-3.5 w-3.5" />
-                      Passwords do not match
-                    </>
-                  )}
-                </p>
-              )}
             </div>
+          </div>
 
-            {errorMessage && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              disabled={registerMutation.isPending || (passwordsEntered && !passwordsMatch)}
-              className="fg-press h-11 w-full rounded-lg bg-zinc-950 text-sm font-medium text-white hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-600"
+          {passwordsEntered && (
+            <p
+              className={cn(
+                "-mt-1 flex items-center gap-1.5 text-xs font-medium",
+                passwordsMatch ? "text-emerald-700" : "text-red-600"
+              )}
             >
-              {registerMutation.isPending ? "Creating account..." : "Create account"}
-            </Button>
-          </form>
+              {passwordsMatch ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Passwords match
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  Passwords do not match
+                </>
+              )}
+            </p>
+          )}
 
-          <p className="mt-5 text-center text-sm text-zinc-600">
-            Already have an account?{" "}
-            <Link
-              href="/login"
-              prefetch={true}
-              className="font-semibold text-zinc-950 underline-offset-2 hover:underline"
+          {errorMessage && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
             >
-              Sign in
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          <Button
+            type="submit"
+            disabled={registerMutation.isPending || (passwordsEntered && !passwordsMatch)}
+            className="fg-press h-10 w-full rounded-lg bg-zinc-950 text-sm font-medium text-white hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-500"
+          >
+            {registerMutation.isPending ? "Creating account..." : "Create account"}
+          </Button>
+        </form>
+
+        <p className="mt-5 text-center text-xs text-zinc-500">
+          Already have an account?{" "}
+          <Link
+            href="/login"
+            prefetch={true}
+            className="font-semibold text-zinc-950 underline-offset-2 hover:underline"
+          >
+            Sign in
+          </Link>
+        </p>
+      </div>
     </main>
   );
 }

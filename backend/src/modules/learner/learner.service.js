@@ -671,6 +671,41 @@ export async function payLearnerInvoice(
   };
 }
 
+/**
+ * Pure KYC completeness & state calculator.
+ * States:
+ *   - VERIFIED:     kyc_verified === true (approved by Admin/Staff)
+ *   - UNDER_REVIEW: all 4 required items uploaded/signed, awaiting verification
+ *   - INCOMPLETE:   1 or more required items missing
+ */
+export function computeKycSummary(learner = {}) {
+  const checklist = [
+    { key: "id_proof_url", label: "ID Proof", done: Boolean(learner.id_proof_url) },
+    { key: "address_proof_url", label: "Address Proof", done: Boolean(learner.address_proof_url) },
+    { key: "photo_url", label: "Passport Photo", done: Boolean(learner.photo_url) },
+    { key: "digital_signature_url", label: "Digital Signature", done: Boolean(learner.digital_signature_url) },
+  ];
+  const completedCount = checklist.filter((item) => item.done).length;
+  const totalRequired = checklist.length;
+  const missingItems = checklist.filter((item) => !item.done).map((item) => item.label);
+
+  let kycStatus = "INCOMPLETE";
+  if (learner.kyc_verified) {
+    kycStatus = "VERIFIED";
+  } else if (completedCount === totalRequired) {
+    kycStatus = "UNDER_REVIEW";
+  }
+
+  return {
+    kyc_status: kycStatus,
+    completed_count: completedCount,
+    total_required: totalRequired,
+    completion_percent: Math.round((completedCount / totalRequired) * 100),
+    missing_items: missingItems,
+    checklist,
+  };
+}
+
 export async function getLearnerProfile(user) {
   const [learnerRes, userRes] = await Promise.all([
     supabase
@@ -710,6 +745,7 @@ export async function getLearnerProfile(user) {
     phone: user.phone,
     ...learnerRes.data,
     gender: userRes.data?.gender || null,
+    kyc_summary: computeKycSummary(learnerRes.data),
   };
 }
 
@@ -727,6 +763,26 @@ export async function updateLearnerProfile(user, payload) {
   for (const field of learnerFields) {
     if (payload[field] !== undefined) {
       learnerUpdates[field] = payload[field];
+    }
+  }
+
+  // Validate date_of_birth if provided (never allow future or invalid dates).
+  if (learnerUpdates.date_of_birth !== undefined && learnerUpdates.date_of_birth !== null) {
+    const rawDob = String(learnerUpdates.date_of_birth).trim();
+    if (rawDob === "") {
+      learnerUpdates.date_of_birth = null;
+    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDob)) {
+      throw new AppError(400, "Date of birth must be in YYYY-MM-DD format.", "VALIDATION_ERROR");
+    } else {
+      const dob = new Date(`${rawDob}T00:00:00Z`);
+      if (Number.isNaN(dob.getTime()) || dob.getTime() >= Date.now()) {
+        throw new AppError(400, "Date of birth must be a valid past date.", "VALIDATION_ERROR");
+      }
+      const age = (Date.now() - dob.getTime()) / (365.25 * 86_400_000);
+      if (age > 100) {
+        throw new AppError(400, "Please enter a valid date of birth.", "VALIDATION_ERROR");
+      }
+      learnerUpdates.date_of_birth = rawDob;
     }
   }
 
@@ -1112,14 +1168,120 @@ export async function getQuizAttempts(user) {
   };
 }
 
+const ALLOWED_KYC_FIELDS = new Set(["id_proof_url", "address_proof_url", "photo_url"]);
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+]);
+
+function extForMime(mime) {
+  if (mime === "image/png") return "png";
+  if (mime === "image/webp") return "webp";
+  if (mime === "application/pdf") return "pdf";
+  return "jpg";
+}
+
+async function notifyOfficeIfKycReady(user, learnerId) {
+  const { data: fresh } = await supabase
+    .from("learners")
+    .select("id_proof_url, address_proof_url, photo_url, digital_signature_url, kyc_verified")
+    .eq("id", learnerId)
+    .maybeSingle();
+
+  if (!fresh || fresh.kyc_verified) return;
+  const summary = computeKycSummary(fresh);
+  if (summary.kyc_status !== "UNDER_REVIEW") return;
+
+  const { data: reviewers } = await supabase
+    .from("users")
+    .select("id")
+    .in("role", ["ADMIN", "STAFF"])
+    .eq("is_active", true);
+
+  if (!reviewers || reviewers.length === 0) return;
+  await supabase.from("notifications").insert(
+    reviewers.map((r) => ({
+      user_id: r.id,
+      title: "KYC Ready for Review",
+      message: `${user.full_name} (${user.email}) uploaded all 4 KYC items and is awaiting verification.`,
+      category: "GENERAL",
+    }))
+  );
+}
+
+/**
+ * Handles binary KYC document uploads via Multer into Supabase Storage (with safe
+ * base64 fallback for small files if the bucket isn't provisioned yet).
+ * Replacing a document resets `kyc_verified = false` for security re-review.
+ */
+export async function uploadLearnerDocumentFile(user, { docType, file }) {
+  if (!ALLOWED_KYC_FIELDS.has(docType)) {
+    throw new AppError(400, "Invalid KYC document type.", "VALIDATION_ERROR");
+  }
+  if (!file || !file.buffer) {
+    throw new AppError(400, "Please attach a file to upload.", "VALIDATION_ERROR");
+  }
+  if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
+    throw new AppError(400, "Only JPG, PNG, WebP images or PDF files are allowed.", "INVALID_FILE_TYPE");
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new AppError(400, "File must be 5 MB or smaller.", "FILE_TOO_LARGE");
+  }
+
+  const learner = await requireLearner(user, "id, kyc_verified");
+  const ext = extForMime(file.mimetype);
+  const path = `learners/${learner.id}/${docType.replace("_url", "")}-${Date.now()}.${ext}`;
+
+  let storedUrl = null;
+  const { error: uploadErr } = await supabase.storage
+    .from(env.supabaseStorageBucket)
+    .upload(path, file.buffer, {
+      contentType: file.mimetype,
+      upsert: true,
+    });
+
+  if (!uploadErr) {
+    const { data: pub } = supabase.storage
+      .from(env.supabaseStorageBucket)
+      .getPublicUrl(path);
+    storedUrl = pub?.publicUrl || path;
+  } else {
+    // Graceful fallback when Supabase Storage bucket isn't created yet
+    if (file.size > 1.5 * 1024 * 1024) {
+      throw new AppError(
+        502,
+        "Storage bucket is unavailable for large files. Please upload an image under 1.5 MB or configure Supabase Storage.",
+        "STORAGE_ERROR"
+      );
+    }
+    storedUrl = `data:${file.mimetype};base64,${file.buffer.toString("base64")}`;
+  }
+
+  const { error: updErr } = await supabase
+    .from("learners")
+    .update({
+      [docType]: storedUrl,
+      kyc_verified: false, // Security: any replaced document must be re-verified
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", learner.id);
+
+  if (updErr) throw new AppError(500, updErr.message, "DB_ERROR");
+
+  await notifyOfficeIfKycReady(user, learner.id);
+  return getLearnerProfile(user);
+}
+
 export async function saveLearnerDocuments(user, payload) {
-  const learner = await requireLearner(user, "id");
+  const learner = await requireLearner(user, "id, kyc_verified");
   const allowedFields = ["id_proof_url", "address_proof_url", "photo_url"];
   const updates = {};
 
   for (const field of allowedFields) {
     if (payload[field] !== undefined) {
-      updates[field] = payload[field];
+      updates[field] = payload[field] === "" ? null : payload[field];
     }
   }
 
@@ -1131,6 +1293,10 @@ export async function saveLearnerDocuments(user, payload) {
     );
   }
 
+  // Replacing or removing any document resets verification status for security.
+  updates.kyc_verified = false;
+  updates.updated_at = new Date().toISOString();
+
   const { error } = await supabase
     .from("learners")
     .update(updates)
@@ -1138,12 +1304,16 @@ export async function saveLearnerDocuments(user, payload) {
 
   if (error) throw new AppError(500, error.message, "DB_ERROR");
 
+  await notifyOfficeIfKycReady(user, learner.id);
   return getLearnerProfile(user);
 }
 
 export async function saveLearnerSignature(user, { digital_signature_url }) {
   if (!digital_signature_url || typeof digital_signature_url !== "string") {
     throw new AppError(400, "digital_signature_url is required", "BAD_REQUEST");
+  }
+  if (!/^data:image\/(png|jpeg|webp);base64,/i.test(digital_signature_url) && !/^https?:\/\//i.test(digital_signature_url)) {
+    throw new AppError(400, "Invalid signature format.", "VALIDATION_ERROR");
   }
 
   const learner = await requireLearner(user, "id");
@@ -1152,11 +1322,14 @@ export async function saveLearnerSignature(user, { digital_signature_url }) {
     .update({
       digital_signature_url,
       enrollment_signed_at: new Date().toISOString(),
+      kyc_verified: false, // Re-verify KYC if signature changes
+      updated_at: new Date().toISOString(),
     })
     .eq("id", learner.id);
 
   if (error) throw new AppError(500, error.message, "DB_ERROR");
 
+  await notifyOfficeIfKycReady(user, learner.id);
   return getLearnerProfile(user);
 }
 

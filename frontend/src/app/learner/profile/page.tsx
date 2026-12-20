@@ -1,507 +1,718 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Upload, Check, X, Signature, Save } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  FileText,
+  PenTool,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { learnerApi } from "@/features/learner/api";
 import {
   useLearnerProfile,
-  useUpdateLearnerProfile,
-  useUploadDocuments,
   useSaveSignature,
+  useUpdateLearnerProfile,
 } from "@/features/learner/hooks/use-learner-profile";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { LoadingCards, ErrorCard, InlineError, InlineSuccess } from "@/features/learner/components/state-views";
+import { ErrorCard, LoadingCards } from "@/features/learner/components/state-views";
+import { cn } from "@/lib/utils";
+import type { GenderType } from "@/types/shared";
 
-const DOC_TYPES = [
-  { key: "id_proof_url", label: "ID Proof", placeholder: "Aadhaar / PAN / Passport" },
-  { key: "address_proof_url", label: "Address Proof", placeholder: "Aadhaar / Utility Bill / Rent Agreement" },
-  { key: "photo_url", label: "Passport Photo", placeholder: "Recent passport-size photo" },
-] as const;
+type DocKey = "id_proof_url" | "address_proof_url" | "photo_url";
+
+const DOC_TYPES: { key: DocKey; label: string; hint: string }[] = [
+  { key: "id_proof_url", label: "ID Proof", hint: "Aadhaar, PAN, or Passport" },
+  { key: "address_proof_url", label: "Address Proof", hint: "Aadhaar, Utility Bill, or Rent Agreement" },
+  { key: "photo_url", label: "Passport Photo", hint: "Clear recent front-facing photo" },
+];
+
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+function computeAge(dobStr: string | null): number | null {
+  if (!dobStr) return null;
+  const dob = new Date(`${dobStr}T00:00:00Z`);
+  if (Number.isNaN(dob.getTime())) return null;
+  const now = new Date();
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const m = now.getUTCMonth() - dob.getUTCMonth();
+  if (m < 0 || (m === 0 && now.getUTCDate() < dob.getUTCDate())) age -= 1;
+  return age >= 0 ? age : null;
+}
 
 export default function LearnerProfilePage() {
+  const queryClient = useQueryClient();
   const { data: profile, isLoading, isError, refetch } = useLearnerProfile();
   const updateProfile = useUpdateLearnerProfile();
-  const uploadDocuments = useUploadDocuments();
   const saveSignature = useSaveSignature();
 
+  const [dob, setDob] = useState("");
   const [address, setAddress] = useState("");
   const [pickupAddress, setPickupAddress] = useState("");
   const [needsPickup, setNeedsPickup] = useState(false);
   const [prefersFemale, setPrefersFemale] = useState(false);
   const [hasExistingLL, setHasExistingLL] = useState(false);
-  const [gender, setGender] = useState<"MALE" | "FEMALE" | "OTHER" | null>(profile?.gender ?? null);
-  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [gender, setGender] = useState<GenderType>("OTHER");
 
-  // Document upload states
-  const [docFiles, setDocFiles] = useState<Record<string, File | null>>({
-    id_proof_url: null,
-    address_proof_url: null,
-    photo_url: null,
-  });
-  const [docUploading, setDocUploading] = useState<Record<string, boolean>>({});
-  const [docUrls, setDocUrls] = useState<Record<string, string>>({});
+  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [uploadingKey, setUploadingKey] = useState<DocKey | null>(null);
+  const [removingKey, setRemovingKey] = useState<DocKey | null>(null);
 
-  // Signature pad states
-  const [showSignaturePad, setShowSignaturePad] = useState(false);
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  // Digital signature pad
+  const [showSigPad, setShowSigPad] = useState(false);
+  const [hasDrawnStroke, setHasDrawnStroke] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isDrawing, setIsDrawing] = useState(false);
+  const drawingRef = useRef(false);
 
   useEffect(() => {
-    if (profile) {
-      setAddress(profile.address ?? "");
-      setPickupAddress(profile.pickup_address ?? "");
-      setNeedsPickup(profile.needs_pickup);
-      setPrefersFemale(profile.prefers_female_instructor);
-      setHasExistingLL(profile.has_existing_ll);
-      setGender(profile.gender ?? null);
-      // Pre-populate existing doc URLs
-      if (profile.id_proof_url) setDocUrls((prev) => ({ ...prev, id_proof_url: profile.id_proof_url! }));
-      if (profile.address_proof_url) setDocUrls((prev) => ({ ...prev, address_proof_url: profile.address_proof_url! }));
-      if (profile.photo_url) setDocUrls((prev) => ({ ...prev, photo_url: profile.photo_url! }));
-      if (profile.digital_signature_url) setSignatureDataUrl(profile.digital_signature_url);
-    }
+    if (!profile) return;
+    setDob(profile.date_of_birth ?? "");
+    setAddress(profile.address ?? "");
+    setPickupAddress(profile.pickup_address ?? "");
+    setNeedsPickup(Boolean(profile.needs_pickup));
+    setPrefersFemale(Boolean(profile.prefers_female_instructor));
+    setHasExistingLL(Boolean(profile.has_existing_ll));
+    setGender((profile.gender as GenderType) || "OTHER");
   }, [profile]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setSavedMsg(null);
-    await updateProfile.mutateAsync({
-      address,
-      pickup_address: pickupAddress,
-      needs_pickup: needsPickup,
-      prefers_female_instructor: prefersFemale,
-      has_existing_ll: hasExistingLL,
-      gender,
-    });
-    setSavedMsg("Profile updated successfully.");
+  // High-DPI canvas initialization so strokes are razor-sharp and never offset.
+  useEffect(() => {
+    if (!showSigPad || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.max(window.devicePixelRatio || 1, 1);
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.scale(dpr, dpr);
+      ctx.strokeStyle = "#09090B";
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+    }
+    setHasDrawnStroke(false);
+  }, [showSigPad]);
+
+  const getPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
-  const handleFileChange = (key: string, file: File | null) => {
-    setDocFiles((prev) => ({ ...prev, [key]: file }));
-    if (file) {
-      // Create object URL for preview
-      const url = URL.createObjectURL(file);
-      setDocUrls((prev) => ({ ...prev, [key]: url }));
-    } else {
-      setDocUrls((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawingRef.current = true;
+    const pt = getPoint(e);
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    const pt = getPoint(e);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    if (!hasDrawnStroke) setHasDrawnStroke(true);
+  };
+
+  const handlePointerUp = () => {
+    drawingRef.current = false;
+  };
+
+  const clearCanvas = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasDrawnStroke(false);
+  };
+
+  const handleSaveSignature = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !hasDrawnStroke) {
+      setBanner({ kind: "error", text: "Please draw your signature before saving." });
+      return;
+    }
+    setBanner(null);
+    try {
+      const dataUrl = canvas.toDataURL("image/png");
+      await saveSignature.mutateAsync(dataUrl);
+      await queryClient.invalidateQueries({ queryKey: ["learner", "profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] });
+      setShowSigPad(false);
+      setBanner({
+        kind: "success",
+        text: "Signature saved. Verification status updated automatically.",
+      });
+    } catch (err) {
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not save signature.",
       });
     }
   };
 
-  const handleUploadDocument = async (key: string) => {
-    const file = docFiles[key];
+  const handleProfileSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setBanner(null);
+    try {
+      await updateProfile.mutateAsync({
+        date_of_birth: dob || null,
+        address: address.trim(),
+        pickup_address: pickupAddress.trim(),
+        needs_pickup: needsPickup,
+        prefers_female_instructor: prefersFemale,
+        has_existing_ll: hasExistingLL,
+        gender,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] });
+      setBanner({ kind: "success", text: "Profile details saved." });
+    } catch (err) {
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to save profile changes.",
+      });
+    }
+  };
+
+  const handleFileSelect = async (key: DocKey, file: File | null) => {
     if (!file) return;
+    setBanner(null);
 
-    setDocUploading((prev) => ({ ...prev, [key]: true }));
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setBanner({ kind: "error", text: "Only JPG, PNG, WebP images or PDF files are allowed." });
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      setBanner({ kind: "error", text: "File must be 5 MB or smaller." });
+      return;
+    }
+
+    setUploadingKey(key);
     try {
-      // In a real implementation, this would upload to Supabase Storage
-      // For now, we'll simulate by sending the file to the backend
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("type", key);
-
-      // The backend expects a URL, so we need to upload to Supabase Storage first
-      // This is a placeholder - the actual implementation would use supabase-js client-side
-      // For demo purposes, we'll just show success
-      console.log(`Upload ${key}:`, file.name);
-
-      // Simulate upload delay
-      await new Promise((r) => setTimeout(r, 1000));
-
-      // In reality, you'd get a signed URL back from Supabase Storage
-      // and then call learnerApi.saveDocuments with that URL
-      setSavedMsg(`${DOC_TYPES.find((d) => d.key === key)?.label} uploaded successfully.`);
+      await learnerApi.uploadDocumentFile(key, file);
+      await queryClient.invalidateQueries({ queryKey: ["learner", "profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] });
+      const label = DOC_TYPES.find((d) => d.key === key)?.label || "Document";
+      setBanner({ kind: "success", text: `${label} uploaded and saved.` });
     } catch (err) {
-      console.error("Upload failed:", err);
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Document upload failed.",
+      });
     } finally {
-      setDocUploading((prev) => ({ ...prev, [key]: false }));
+      setUploadingKey(null);
     }
   };
 
-  // Signature pad handlers
-  const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    setIsDrawing(true);
-    const rect = canvas.getBoundingClientRect();
-    const x = ("touches" in e ? e.touches[0].clientX : e.clientX) - rect.left;
-    const y = ("touches" in e ? e.touches[0].clientY : e.clientY) - rect.top;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-  };
-
-  const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDrawing) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const x = ("touches" in e ? e.touches[0].clientX : e.clientX) - rect.left;
-    const y = ("touches" in e ? e.touches[0].clientY : e.clientY) - rect.top;
-    ctx.lineTo(x, y);
-    ctx.strokeStyle = "#09090B";
-    ctx.lineWidth = 2;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.stroke();
-  };
-
-  const stopDrawing = () => {
-    setIsDrawing(false);
-    const canvas = canvasRef.current;
-    if (canvas) {
-      setSignatureDataUrl(canvas.toDataURL("image/png"));
-    }
-  };
-
-  const clearSignature = () => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const ctx = canvas.getContext("2d");
-      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    setSignatureDataUrl(null);
-  };
-
-  const handleSaveSignature = async () => {
-    if (!signatureDataUrl) return;
+  const handleRemoveDocument = async (key: DocKey) => {
+    setBanner(null);
+    setRemovingKey(key);
     try {
-      await saveSignature.mutateAsync(signatureDataUrl);
-      setSavedMsg("Digital signature saved successfully.");
-      setShowSignaturePad(false);
+      await learnerApi.saveDocuments({ [key]: "" });
+      await queryClient.invalidateQueries({ queryKey: ["learner", "profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["learner", "dashboard"] });
+      setBanner({ kind: "success", text: "Document removed. Upload a replacement to complete KYC." });
     } catch (err) {
-      console.error("Save signature failed:", err);
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not remove document.",
+      });
+    } finally {
+      setRemovingKey(null);
     }
   };
 
   if (isLoading) {
     return (
-      <div className="max-w-xl space-y-4">
-        <div className="h-8 w-48 animate-pulse rounded bg-slate-200" />
-        <LoadingCards count={3} height="h-40" />
+      <div className="space-y-5">
+        <div className="h-8 w-48 animate-pulse rounded bg-zinc-200" />
+        <LoadingCards count={3} height="h-44" />
       </div>
     );
   }
 
   if (isError || !profile) {
-    return (
-      <ErrorCard
-        message="Could not load your profile."
-        onRetry={() => refetch()}
-      />
-    );
+    return <ErrorCard message="Could not load your profile." onRetry={() => refetch()} />;
   }
 
+  const kyc = profile.kyc_summary ?? {
+    kyc_status: profile.kyc_verified
+      ? "VERIFIED"
+      : profile.id_proof_url &&
+          profile.address_proof_url &&
+          profile.photo_url &&
+          profile.digital_signature_url
+        ? "UNDER_REVIEW"
+        : "INCOMPLETE",
+    checklist: [
+      { key: "id_proof_url", label: "ID Proof", done: Boolean(profile.id_proof_url) },
+      { key: "address_proof_url", label: "Address Proof", done: Boolean(profile.address_proof_url) },
+      { key: "photo_url", label: "Passport Photo", done: Boolean(profile.photo_url) },
+      { key: "digital_signature_url", label: "Digital Signature", done: Boolean(profile.digital_signature_url) },
+    ],
+    completed_count: [
+      profile.id_proof_url,
+      profile.address_proof_url,
+      profile.photo_url,
+      profile.digital_signature_url,
+    ].filter(Boolean).length,
+    total_required: 4,
+    completion_percent: 0,
+    missing_items: [],
+  };
+  const pct = Math.round((kyc.completed_count / kyc.total_required) * 100);
+  const age = computeAge(profile.date_of_birth);
+
+  const inputClass =
+    "mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:bg-white focus:outline-none";
+
   return (
-    <div className="max-w-xl space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">My Profile</h1>
-          <p className="text-sm text-slate-500">Manage your pickup address, instructor preferences, KYC documents, and enrollment signature.</p>
-        </div>
-        <Badge variant={profile.kyc_verified ? "default" : "secondary"} className="text-xs">
-          {profile.kyc_verified ? "KYC Verified" : "KYC Pending"}
-        </Badge>
+    <div className="space-y-6">
+      <div className="border-b border-zinc-200 pb-4">
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-950">Profile &amp; KYC</h1>
+        <p className="mt-0.5 text-sm text-zinc-500">
+          Your account details, documents, and enrollment signature.
+        </p>
       </div>
 
-      {/* Read-only Info */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Account Information</CardTitle>
-          <CardDescription>These details cannot be changed here. Contact the office for updates.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {banner && (
+        <div
+          role={banner.kind === "error" ? "alert" : "status"}
+          className={cn(
+            "flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm",
+            banner.kind === "error"
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-900"
+          )}
+        >
+          {banner.kind === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          )}
+          <span>{banner.text}</span>
+        </div>
+      )}
+
+      {/* Top Black Cards Grid: Account Identity + KYC Verification Status */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* Black Account Details Card */}
+        <section className="rounded-2xl border border-zinc-950 bg-zinc-950 p-6 text-white shadow-md lg:col-span-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <dt className="text-xs font-medium text-slate-500">Full Name</dt>
-              <dd className="mt-1 text-sm font-medium text-slate-900">{profile.full_name}</dd>
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+                Account Details
+              </p>
+              <h2 className="mt-1.5 text-xl font-bold tracking-tight text-white">
+                {profile.full_name}
+              </h2>
+            </div>
+
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wide",
+                kyc.kyc_status === "VERIFIED" && "bg-emerald-500/20 text-emerald-300",
+                kyc.kyc_status === "UNDER_REVIEW" && "bg-amber-500/20 text-amber-300",
+                kyc.kyc_status === "INCOMPLETE" && "bg-zinc-800 text-zinc-300"
+              )}
+            >
+              {kyc.kyc_status === "VERIFIED" ? (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5" /> Verified
+                </>
+              ) : kyc.kyc_status === "UNDER_REVIEW" ? (
+                <>
+                  <Clock className="h-3.5 w-3.5" /> Under Review
+                </>
+              ) : (
+                "Incomplete"
+              )}
+            </span>
+          </div>
+
+          <dl className="mt-6 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-zinc-800 pt-5 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-[11px] uppercase tracking-wider text-zinc-400">Email</dt>
+              <dd className="mt-1 truncate font-medium text-white">{profile.email}</dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">Phone</dt>
-              <dd className="mt-1 text-sm font-medium text-slate-900">{profile.phone}</dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="text-xs font-medium text-slate-500">Email</dt>
-              <dd className="mt-1 text-sm font-medium text-slate-900">{profile.email}</dd>
+              <dt className="text-[11px] uppercase tracking-wider text-zinc-400">Phone</dt>
+              <dd className="mt-1 font-medium tabular-nums text-white">{profile.phone}</dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">Gender</dt>
-              <dd className="mt-1 text-sm font-medium text-slate-900">{profile.gender || "Not specified"}</dd>
+              <dt className="text-[11px] uppercase tracking-wider text-zinc-400">Gender</dt>
+              <dd className="mt-1 font-medium capitalize text-white">
+                {profile.gender ? profile.gender.toLowerCase() : "Not set"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] uppercase tracking-wider text-zinc-400">Date of Birth</dt>
+              <dd className="mt-1 font-medium tabular-nums text-white">
+                {profile.date_of_birth
+                  ? `${profile.date_of_birth}${age !== null ? ` (${age} yrs)` : ""}`
+                  : "Not set"}
+              </dd>
             </div>
           </dl>
-        </CardContent>
-      </Card>
+        </section>
 
-      {/* Editable Profile Form */}
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Contact & Preferences</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-900">Home Address</label>
-              <textarea
-                rows={2}
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="Enter your residential address"
-                className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+        {/* Black KYC Checklist Card */}
+        <aside className="flex flex-col justify-between rounded-2xl border border-zinc-950 bg-zinc-950 p-6 text-white shadow-md lg:col-span-5">
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+                KYC Progress
+              </p>
+              <span className="text-sm font-bold tabular-nums text-white">
+                {kyc.completed_count} / {kyc.total_required}
+              </span>
+            </div>
+
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  kyc.kyc_status === "VERIFIED"
+                    ? "bg-emerald-400"
+                    : kyc.kyc_status === "UNDER_REVIEW"
+                      ? "bg-amber-400"
+                      : "bg-white"
+                )}
+                style={{ width: `${pct}%` }}
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-900">Pickup Address</label>
-              <textarea
-                rows={2}
-                value={pickupAddress}
-                onChange={(e) => setPickupAddress(e.target.value)}
-                placeholder="Where should the instructor pick you up?"
-                className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-              />
+            <ul className="mt-5 space-y-2.5 text-xs">
+              {kyc.checklist.map((item) => (
+                <li key={item.key} className="flex items-center justify-between">
+                  <span className={item.done ? "font-medium text-white" : "text-zinc-400"}>
+                    {item.label}
+                  </span>
+                  {item.done ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  ) : (
+                    <span className="text-[10px] font-semibold uppercase text-zinc-500">
+                      Pending
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="mt-5 border-t border-zinc-800 pt-3.5 text-[11px] leading-relaxed text-zinc-400">
+            {kyc.kyc_status === "VERIFIED"
+              ? "Approved by FirstGear. Replacing any document resets KYC to Under Review."
+              : kyc.kyc_status === "UNDER_REVIEW"
+                ? "All 4 items submitted. The FirstGear desk will verify your KYC shortly."
+                : "Upload all 3 documents and add your signature to submit KYC for review."}
+          </p>
+        </aside>
+      </div>
+
+      {/* Contact & Preferences Form (cleanly separated from uploads) */}
+      <form
+        onSubmit={handleProfileSave}
+        className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
+      >
+        <h2 className="text-base font-bold text-zinc-950">Personal &amp; Pickup Details</h2>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="prof-dob" className="text-xs font-medium text-zinc-600">
+              Date of Birth
+            </label>
+            <input
+              id="prof-dob"
+              type="date"
+              max={new Date().toISOString().slice(0, 10)}
+              value={dob}
+              onChange={(e) => setDob(e.target.value)}
+              className={cn(inputClass, "h-10")}
+            />
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-zinc-600">Gender</span>
+            <div className="mt-1 grid grid-cols-3 gap-1.5 rounded-lg bg-zinc-100 p-1">
+              {(
+                [
+                  { value: "FEMALE", label: "Female" },
+                  { value: "MALE", label: "Male" },
+                  { value: "OTHER", label: "Other" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setGender(opt.value)}
+                  className={cn(
+                    "fg-press h-8 rounded-md text-xs font-medium transition-colors",
+                    gender === opt.value
+                      ? "bg-zinc-950 text-white"
+                      : "text-zinc-600 hover:text-zinc-950"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
+          </div>
 
-            <div className="space-y-3 pt-1 border-t border-slate-100">
-              <label className="flex items-center gap-3 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={needsPickup}
-                  onChange={(e) => setNeedsPickup(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                I need home pickup for my lessons
-              </label>
+          <div>
+            <label htmlFor="prof-addr" className="text-xs font-medium text-zinc-600">
+              Home Address
+            </label>
+            <textarea
+              id="prof-addr"
+              rows={2}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Your residential address"
+              className={inputClass}
+            />
+          </div>
 
-              <label className="flex items-center gap-3 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={prefersFemale}
-                  onChange={(e) => setPrefersFemale(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                Prefer a woman instructor
-              </label>
+          <div>
+            <label htmlFor="prof-pickup" className="text-xs font-medium text-zinc-600">
+              Pickup Address
+            </label>
+            <textarea
+              id="prof-pickup"
+              rows={2}
+              value={pickupAddress}
+              onChange={(e) => setPickupAddress(e.target.value)}
+              placeholder="Where the instructor picks you up"
+              className={inputClass}
+            />
+          </div>
+        </div>
 
-              <label className="flex items-center gap-3 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={hasExistingLL}
-                  onChange={(e) => setHasExistingLL(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                I already have a Learner&apos;s Licence (LL)
-              </label>
-            </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-zinc-100 pt-3 text-xs font-medium text-zinc-700">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={needsPickup}
+              onChange={(e) => setNeedsPickup(e.target.checked)}
+              className="h-4 w-4 rounded border-zinc-300 accent-zinc-950"
+            />
+            Need home pickup
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={prefersFemale}
+              onChange={(e) => setPrefersFemale(e.target.checked)}
+              className="h-4 w-4 rounded border-zinc-300 accent-zinc-950"
+            />
+            Prefer woman instructor
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={hasExistingLL}
+              onChange={(e) => setHasExistingLL(e.target.checked)}
+              className="h-4 w-4 rounded border-zinc-300 accent-zinc-950"
+            />
+            Already have Learner&apos;s Licence (LL)
+          </label>
+        </div>
 
-            {(savedMsg || updateProfile.isError) && (
-              <div className="pt-2">
-                {savedMsg && <InlineSuccess message={savedMsg} />}
-                {updateProfile.isError && <InlineError message="Failed to save changes. Please try again." />}
-              </div>
-            )}
+        <button
+          type="submit"
+          disabled={updateProfile.isPending}
+          className="fg-press inline-flex h-10 items-center justify-center rounded-lg bg-zinc-950 px-5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+        >
+          {updateProfile.isPending ? "Saving..." : "Save Changes"}
+        </button>
+      </form>
 
-            <Button
-              type="submit"
-              disabled={updateProfile.isPending}
-              className="w-full sm:w-auto"
-            >
-              {updateProfile.isPending ? "Saving..." : "Save Changes"}
-            </Button>
-          </CardContent>
-        </Card>
+      {/* Real KYC Documents Upload Card */}
+      <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        <div>
+          <h2 className="text-base font-bold text-zinc-950">KYC Documents</h2>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            JPG, PNG, WebP, or PDF up to 5 MB. Uploaded once for RTO paperwork.
+          </p>
+        </div>
 
-        {/* KYC Documents */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Upload className="h-5 w-5" />
-              KYC Documents
-            </CardTitle>
-            <CardDescription>
-              Upload once — used for enrollment and RTO paperwork. All files stored securely in Supabase Storage.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {DOC_TYPES.map(({ key, label, placeholder }) => {
-              const hasFile = !!docFiles[key];
-              const existingUrl = profile[key as keyof typeof profile] as string | null;
-              const previewUrl = docUrls[key] || existingUrl;
-              const isUploading = docUploading[key];
+        <div className="space-y-3">
+          {DOC_TYPES.map(({ key, label, hint }) => {
+            const url = profile[key] as string | null;
+            const isPdf = Boolean(url && (url.includes("application/pdf") || url.toLowerCase().endsWith(".pdf")));
+            const busy = uploadingKey === key || removingKey === key;
 
-              return (
-                <div key={key} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-4 rounded-lg border border-slate-200 bg-slate-50">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white">
-                      {previewUrl ? (
-                        previewUrl.startsWith("data:") || previewUrl.startsWith("blob:") ? (
-                          <img src={previewUrl} alt={label} className="h-10 w-10 rounded object-cover" />
-                        ) : (
-                          <img src={previewUrl} alt={label} className="h-10 w-10 rounded object-cover" />
-                        )
+            return (
+              <div
+                key={key}
+                className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-zinc-200 bg-white">
+                    {url ? (
+                      isPdf ? (
+                        <FileText className="h-5 w-5 text-zinc-700" />
                       ) : (
-                        <Upload className="h-5 w-5 text-slate-400" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 truncate">{label}</p>
-                      <p className="text-xs text-slate-500">{placeholder}</p>
-                      {existingUrl && !docFiles[key] && (
-                        <Badge variant="secondary" className="mt-1 text-xs">
-                          Uploaded
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {previewUrl && !hasFile && !isUploading ? (
-                      <Button variant="outline" size="sm" onClick={() => handleFileChange(key, null)}>
-                        <X className="h-3.5 w-3.5" />
-                        Remove
-                      </Button>
+                        <img src={url} alt={label} className="h-full w-full object-cover" />
+                      )
                     ) : (
-                      <>
-                        <input
-                          type="file"
-                          accept="image/*,application/pdf"
-                          onChange={(e) => handleFileChange(key, e.target.files?.[0] ?? null)}
-                          className="sr-only"
-                          id={`upload-${key}`}
-                          disabled={isUploading}
-                        />
-                        <Button
-                          variant={hasFile ? "default" : "outline"}
-                          size="sm"
-                          onClick={() => document.getElementById(`upload-${key}`)?.click()}
-                          disabled={isUploading}
-                        >
-                          {isUploading ? (
-                            <>
-                              <svg className="mr-2 h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                              </svg>
-                              Uploading...
-                            </>
-                          ) : hasFile ? (
-                            <>
-                              <Check className="mr-1.5 h-3.5 w-3.5" />
-                              Ready to Upload
-                            </>
-                          ) : (
-                            <>
-                              <Upload className="mr-1.5 h-3.5 w-3.5" />
-                              Upload
-                            </>
-                          )}
-                        </Button>
-                        {hasFile && !isUploading && (
-                          <Button variant="default" size="sm" onClick={() => handleUploadDocument(key)}>
-                            <Save className="mr-1.5 h-3.5 w-3.5" />
-                            Save
-                          </Button>
-                        )}
-                      </>
+                      <Upload className="h-4 w-4 text-zinc-400" />
                     )}
                   </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold text-zinc-950">{label}</p>
+                      {url && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          Saved
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-xs text-zinc-500">{hint}</p>
+                  </div>
                 </div>
-              );
-            })}
 
-            {uploadDocuments.isError && <InlineError message="Failed to upload documents. Please try again." />}
-            {uploadDocuments.isSuccess && <InlineSuccess message="Documents uploaded successfully." />}
-          </CardContent>
-        </Card>
+                <div className="flex shrink-0 items-center gap-2">
+                  <input
+                    id={`kyc-file-${key}`}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    className="sr-only"
+                    disabled={busy}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      e.target.value = "";
+                      void handleFileSelect(key, f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => document.getElementById(`kyc-file-${key}`)?.click()}
+                    className="fg-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 hover:border-zinc-950 disabled:opacity-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingKey === key ? "Uploading..." : url ? "Replace" : "Upload"}
+                  </button>
 
-        {/* Digital Signature */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Signature className="h-5 w-5" />
-              Enrollment Digital Signature
-            </CardTitle>
-            <CardDescription>
-              Sign on your mobile screen to digitally sign the enrollment form. This signature is legally binding.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {signatureDataUrl && !showSignaturePad ? (
-              <div className="space-y-3">
-                <p className="text-sm font-medium text-slate-900">Current Signature</p>
-                <div className="rounded-lg border border-slate-200 bg-white p-4">
-                  <img src={signatureDataUrl} alt="Digital signature" className="max-h-32 w-auto" />
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setShowSignaturePad(true)}>
-                    Re-sign
-                  </Button>
-                  <Button variant="outline" onClick={clearSignature}>
-                    <X className="mr-1.5 h-3.5 w-3.5" />
-                    Clear
-                  </Button>
+                  {url && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRemoveDocument(key)}
+                      aria-label={`Remove ${label}`}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
-            ) : (
-              <Button variant="outline" onClick={() => setShowSignaturePad(true)}>
-                <Signature className="mr-1.5 h-3.5 w-3.5" />
-                {signatureDataUrl ? "Update Signature" : "Create Signature"}
-              </Button>
-            )}
+            );
+          })}
+        </div>
+      </section>
 
-            {/* Signature Pad Modal */}
-            {showSignaturePad && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-0">
-                <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                    <h3 className="text-lg font-semibold text-slate-900">Sign Here</h3>
-                    <Button variant="ghost" size="sm" onClick={() => setShowSignaturePad(false)}>
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="p-4">
-                    <canvas
-                      ref={canvasRef}
-                      className="w-full rounded-lg border border-slate-200 bg-white touch-none"
-                      style={{ height: "200px" }}
-                      onMouseDown={startDrawing}
-                      onMouseMove={draw}
-                      onMouseUp={stopDrawing}
-                      onMouseLeave={stopDrawing}
-                      onTouchStart={startDrawing}
-                      onTouchMove={draw}
-                      onTouchEnd={stopDrawing}
-                    />
-                    <p className="mt-2 text-xs text-center text-slate-500">
-                      Use your finger or mouse to sign. Tap "Clear" to start over.
-                    </p>
-                  </div>
-                  <div className="flex gap-2 border-t border-slate-200 px-4 py-3">
-                    <Button variant="outline" className="flex-1" onClick={clearSignature}>
-                      Clear
-                    </Button>
-                    <Button variant="default" className="flex-1" onClick={handleSaveSignature} disabled={!signatureDataUrl || saveSignature.isPending}>
-                      {saveSignature.isPending ? "Saving..." : "Save Signature"}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
+      {/* Digital Signature Card */}
+      <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-zinc-950">Digital Signature</h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              {profile.enrollment_signed_at
+                ? `Signed on ${new Date(profile.enrollment_signed_at).toLocaleDateString("en-IN", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                  })}`
+                : "Sign to complete your enrollment KYC."}
+            </p>
+          </div>
 
-            {saveSignature.isError && <InlineError message="Failed to save signature. Please try again." />}
-            {saveSignature.isSuccess && <InlineSuccess message="Signature saved successfully." />}
-          </CardContent>
-        </Card>
-      </form>
+          <button
+            type="button"
+            onClick={() => setShowSigPad(true)}
+            className="fg-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-950 bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
+          >
+            <PenTool className="h-3.5 w-3.5" />
+            {profile.digital_signature_url ? "Re-sign" : "Add Signature"}
+          </button>
+        </div>
+
+        {profile.digital_signature_url && (
+          <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+            <img
+              src={profile.digital_signature_url}
+              alt="Saved digital signature"
+              className="max-h-20 w-auto"
+            />
+          </div>
+        )}
+      </section>
+
+      {/* High-DPI Signature Modal */}
+      {showSigPad && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Digital signature pad"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-zinc-950 px-5 py-3.5 text-white">
+              <h3 className="text-sm font-bold">Sign Below</h3>
+              <button
+                type="button"
+                onClick={() => setShowSigPad(false)}
+                aria-label="Close signature pad"
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-4">
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className="h-48 w-full touch-none rounded-xl border border-dashed border-zinc-300 bg-zinc-50"
+              />
+              <p className="mt-2 text-center text-[11px] text-zinc-500">
+                Use your mouse, trackpad, or finger to sign clearly.
+              </p>
+            </div>
+            <div className="flex gap-2 border-t border-zinc-200 px-4 py-3">
+              <button
+                type="button"
+                onClick={clearCanvas}
+                className="h-10 flex-1 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                disabled={!hasDrawnStroke || saveSignature.isPending}
+                onClick={() => void handleSaveSignature()}
+                className="h-10 flex-1 rounded-lg bg-zinc-950 text-xs font-semibold text-white hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-500"
+              >
+                {saveSignature.isPending ? "Saving..." : "Save Signature"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

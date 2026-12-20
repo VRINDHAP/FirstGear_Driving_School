@@ -79,6 +79,15 @@ export interface LearnerDashboardSummary {
   payment_summary: LearnerPaymentSummary;
 }
 
+export interface KycSummary {
+  kyc_status: "VERIFIED" | "UNDER_REVIEW" | "INCOMPLETE";
+  completed_count: number;
+  total_required: number;
+  completion_percent: number;
+  missing_items: string[];
+  checklist: { key: string; label: string; done: boolean }[];
+}
+
 export interface LearnerProfile {
   full_name: string;
   email: string;
@@ -96,6 +105,7 @@ export interface LearnerProfile {
   digital_signature_url: string | null;
   enrollment_signed_at: string | null;
   kyc_verified: boolean;
+  kyc_summary?: KycSummary;
 }
 
 export interface LearnerProfileUpdate {

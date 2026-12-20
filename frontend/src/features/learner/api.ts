@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { getAccessToken } from "@/lib/auth";
 import type {
   AvailableSlot,
   BookLessonPayload,
@@ -29,6 +30,28 @@ export const learnerApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  uploadDocumentFile: async (
+    docType: "id_proof_url" | "address_proof_url" | "photo_url",
+    file: File
+  ): Promise<{ data: LearnerProfile }> => {
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+    const token = getAccessToken();
+    const formData = new FormData();
+    formData.append("doc_type", docType);
+    formData.append("file", file);
+
+    const response = await fetch(`${baseUrl}/learner/profile/documents/upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
+
+    const json = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(json?.detail || json?.error?.detail || `Upload failed (${response.status})`);
+    }
+    return json;
+  },
   saveSignature: (digital_signature_url: string) =>
     apiRequest<LearnerProfile>("/learner/profile/signature", {
       method: "POST",

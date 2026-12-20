@@ -1,5 +1,6 @@
 // Sooraj (Learner Portal) — Routes (/api/v1/learner/*).
 import { Router } from "express";
+import multer from "multer";
 import { authenticate } from "../../middleware/auth.js";
 import { requireRoles } from "../../middleware/permissions.js";
 import {
@@ -25,8 +26,14 @@ import {
   slots,
   submitQuiz,
   updateProfile,
+  uploadDocumentFile,
   uploadDocuments,
 } from "./learner.controller.js";
+
+const kycUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
 
 export const learnerRoutes = Router();
 
@@ -40,6 +47,7 @@ learnerRoutes.get("/quota-ledger", quotaLedger);
 learnerRoutes.get("/profile", profile);
 learnerRoutes.patch("/profile", updateProfile);
 learnerRoutes.post("/profile/documents", uploadDocuments);
+learnerRoutes.post("/profile/documents/upload", kycUpload.single("file"), uploadDocumentFile);
 learnerRoutes.post("/profile/signature", saveSignature);
 learnerRoutes.get("/slots", slots);
 learnerRoutes.post("/lessons/book", bookLesson);

@@ -8,7 +8,6 @@ import {
   Bike,
   Car,
   CheckCircle2,
-  Clock,
   CreditCard,
   FileDown,
   Plus,
@@ -78,11 +77,7 @@ export default function LearnerDashboardPage() {
         queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["staff", "dashboard"] }),
       ]);
-      setStatusBanner(
-        `Course selected! Invoice ${res.data.invoice.invoice_number} (${formatINR(
-          res.data.invoice.total_amount
-        )}) is ready — pay partially or in full below.`
-      );
+      setStatusBanner("Course added. Pay partially or in full to unlock lessons.");
     },
     onError: (err) => {
       setPdfError(err instanceof Error ? err.message : "Could not enroll in course.");
@@ -209,15 +204,10 @@ export default function LearnerDashboardPage() {
         <section className="space-y-4 lg:col-span-7">
           {hasCourses ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
-                    Your Chosen Course{enrolled.length > 1 ? "s" : ""}
-                  </h2>
-                  <span className="rounded-full border border-zinc-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
-                    {scopeTitle}
-                  </span>
-                </div>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+                  Your Course{enrolled.length > 1 ? "s" : ""}
+                </h2>
 
                 {unEnrolledCourses.length > 0 && (
                   <button
@@ -226,7 +216,7 @@ export default function LearnerDashboardPage() {
                     className="fg-press inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:border-zinc-950"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    {showAddCourse ? "Hide Courses" : "Add Another Course"}
+                    {showAddCourse ? "Hide" : "Add Course"}
                   </button>
                 )}
               </div>
@@ -243,122 +233,84 @@ export default function LearnerDashboardPage() {
                   return (
                     <div
                       key={enr.enrollment_id}
-                      className="rounded-2xl border border-zinc-300/90 bg-white p-5 shadow-sm"
+                      className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="flex items-start gap-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
                           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white">
                             {isScooter ? <Bike className="h-5 w-5" /> : <Car className="h-5 w-5" />}
                           </div>
                           <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-base font-bold text-zinc-950">
-                                {c?.name || "Driving Course"}
-                              </h3>
-                              <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-zinc-700">
-                                {isScooter ? "Two-Wheeler" : "Four-Wheeler"}
-                              </span>
-                            </div>
-                            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-500">
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-3 w-3" />
-                                {c?.lesson_duration_mins || (isScooter ? 30 : 45)} min / lesson
-                              </span>
-                              {c?.includes_pickup && <span>· Home pick-up</span>}
-                              {c?.includes_theory && <span>· Theory</span>}
-                              {c?.simulator_sessions ? <span>· {c.simulator_sessions} simulator</span> : null}
-                              {c?.includes_licence_support && <span>· RTO support</span>}
+                            <h3 className="text-base font-bold text-zinc-950">
+                              {c?.name || "Driving Course"}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-zinc-500">
+                              {isScooter ? "Two-Wheeler" : "Four-Wheeler"} ·{" "}
+                              {c?.lesson_duration_mins || (isScooter ? 30 : 45)} min/lesson
                             </p>
                           </div>
                         </div>
 
-                        <div className="text-right">
-                          <p className="text-lg font-bold tabular-nums text-zinc-950">
+                        <div className="shrink-0 text-right">
+                          <p className="text-xl font-bold tabular-nums leading-none text-zinc-950">
                             {enr.lessons_remaining}
                           </p>
-                          <p className="text-[11px] font-medium text-zinc-500">lessons left</p>
+                          <p className="mt-1 text-[11px] text-zinc-500">left</p>
                         </div>
                       </div>
 
                       <div className="mt-4">
-                        <div className="flex items-center justify-between text-xs text-zinc-600">
-                          <span className="font-medium tabular-nums">
-                            {enr.lessons_completed} / {enr.total_lessons} completed
-                          </span>
-                          <span className="tabular-nums text-zinc-500">{pct}%</span>
-                        </div>
-                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-zinc-100">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100">
                           <div
                             className="h-full rounded-full bg-zinc-950 transition-all"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        {pay.is_overdue && pay.balance_due > 0.01 && (
-                          <span className="mt-2 inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
-                            Overdue by {pay.days_overdue} day(s)
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                          <span className="tabular-nums">
+                            {enr.lessons_completed} / {enr.total_lessons} completed
                           </span>
-                        )}
-                        {enr.payment_access && (
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[11px]">
-                            <span className="font-medium text-zinc-700 tabular-nums">
-                              Unlocked by payment:{" "}
-                              <strong className="text-zinc-950">
-                                {enr.payment_access.unlocked_lessons} / {enr.payment_access.total_lessons}
-                              </strong>{" "}
-                              ({enr.payment_access.paid_percent}% paid)
-                            </span>
+                          {enr.payment_access && (
                             <span
                               className={cn(
-                                "font-semibold tabular-nums",
-                                enr.payment_access.can_book
-                                  ? "text-emerald-700"
-                                  : "text-red-700"
+                                "font-medium tabular-nums",
+                                enr.payment_access.can_book ? "text-emerald-700" : "text-amber-700"
                               )}
                             >
                               {enr.payment_access.can_book
-                                ? `${enr.payment_access.bookable_lessons_remaining} bookable now`
-                                : enr.payment_access.payment_status === "UNPAID"
-                                  ? "Pay to unlock"
-                                  : "Pay more to unlock"}
+                                ? `${enr.payment_access.bookable_lessons_remaining} unlocked to book`
+                                : `${enr.payment_access.unlocked_lessons}/${enr.payment_access.total_lessons} unlocked`}
                             </span>
-                          </div>
+                          )}
+                        </div>
+                        {pay.is_overdue && pay.balance_due > 0.01 && (
+                          <p className="mt-1.5 text-[11px] font-semibold text-red-600">
+                            Overdue by {pay.days_overdue} day(s)
+                          </p>
                         )}
                       </div>
 
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
+                      <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3">
                         <Link
                           href="/learner/booking"
                           className="text-xs font-semibold text-zinc-950 underline-offset-2 hover:underline"
                         >
                           Book {isScooter ? "Two-Wheeler" : "Car"} Lesson →
                         </Link>
-                        <div className="flex flex-wrap items-center gap-3">
-                          {enr.lessons_completed === 0 && (
-                            <button
-                              type="button"
-                              disabled={withdrawBusyId === enr.enrollment_id}
-                              onClick={() => {
-                                if (!window.confirm("Withdraw from this course? Upcoming scheduled lessons will be cancelled.")) return;
-                                setWithdrawBusyId(enr.enrollment_id);
-                                withdrawMutation.mutate(enr.enrollment_id);
-                              }}
-                              className="text-xs font-medium text-red-600 hover:text-red-800 hover:underline disabled:opacity-50"
-                            >
-                              {withdrawBusyId === enr.enrollment_id ? "Withdrawing..." : "Withdraw"}
-                            </button>
-                          )}
-                          {c && (
-                            <button
-                              type="button"
-                              disabled={quoteBusyKey === c.id}
-                              onClick={() => void handleDownloadQuotation(c.id)}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950 disabled:opacity-50"
-                            >
-                              <FileDown className="h-3.5 w-3.5" />
-                              {quoteBusyKey === c.id ? "Generating..." : "Course Quotation PDF"}
-                            </button>
-                          )}
-                        </div>
+                        {enr.lessons_completed === 0 && (
+                          <button
+                            type="button"
+                            disabled={withdrawBusyId === enr.enrollment_id}
+                            onClick={() => {
+                              if (!window.confirm("Withdraw from this course? Upcoming scheduled lessons will be cancelled.")) return;
+                              setWithdrawBusyId(enr.enrollment_id);
+                              withdrawMutation.mutate(enr.enrollment_id);
+                            }}
+                            className="text-xs font-medium text-zinc-400 hover:text-red-600 disabled:opacity-50"
+                          >
+                            {withdrawBusyId === enr.enrollment_id ? "Withdrawing..." : "Withdraw"}
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -490,14 +442,16 @@ export default function LearnerDashboardPage() {
                     Fee &amp; Payment Access
                   </p>
                   <p className="mt-1.5 text-3xl font-bold tabular-nums tracking-tight text-white">
-                    {pay.total_amount > 0 ? formatINR(pay.balance_due) : "—"}
+                    {pay.total_amount > 0
+                      ? formatINR(pay.balance_due)
+                      : formatINR(0)}
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-400">
                     {pay.payment_status === "PAID"
                       ? "Balance due — Settled in full"
                       : pay.total_amount > 0
                         ? `Remaining balance out of ${formatINR(pay.total_amount)}`
-                        : "Select a course to view exact fees"}
+                        : "Current balance due — choose a course to start"}
                   </p>
                 </div>
 
@@ -507,7 +461,7 @@ export default function LearnerDashboardPage() {
                     pay.payment_status === "PAID" && "bg-emerald-500/20 text-emerald-300",
                     pay.payment_status === "PARTIAL" && "bg-amber-500/20 text-amber-300",
                     pay.payment_status === "UNPAID" && "bg-red-500/20 text-red-300",
-                    pay.payment_status === "NO_COURSE" && "bg-zinc-800 text-zinc-300"
+                    pay.payment_status === "NO_COURSE" && "bg-zinc-800 text-zinc-200"
                   )}
                 >
                   {pay.payment_status === "PAID"
@@ -516,11 +470,11 @@ export default function LearnerDashboardPage() {
                       ? "Partial"
                       : pay.payment_status === "UNPAID"
                         ? "Unpaid"
-                        : "No Course"}
+                        : "Ready"}
                 </span>
               </div>
 
-              {pay.total_amount > 0 && (
+              {pay.total_amount > 0 ? (
                 <>
                   {/* Payment Progress Bar */}
                   <div>
@@ -607,6 +561,47 @@ export default function LearnerDashboardPage() {
                         </p>
                       </>
                     )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Default Fee & Payment Rules Breakdown before course selection */}
+                  <dl className="space-y-2.5 border-y border-zinc-800 py-4 text-xs">
+                    <div className="flex justify-between">
+                      <dt className="text-zinc-400">Courses starting from</dt>
+                      <dd className="font-semibold tabular-nums text-white">
+                        {data.available_courses.length > 0
+                          ? formatINR(
+                              Math.min(
+                                ...data.available_courses.map(
+                                  (c) => c.school_fee + c.school_fee * 0.18 + c.govt_rto_fee
+                                )
+                              )
+                            )
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-zinc-400">GST on training fee</dt>
+                      <dd className="tabular-nums text-zinc-100">18% (9% CGST + 9% SGST)</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-zinc-400">Govt. RTO fee</dt>
+                      <dd className="tabular-nums text-zinc-100">0% GST pass-through</dd>
+                    </div>
+                    <div className="flex justify-between border-t border-zinc-800 pt-2.5">
+                      <dt className="text-zinc-400">Min. partial to start</dt>
+                      <dd className="font-semibold text-white">50% of course fee</dd>
+                    </div>
+                  </dl>
+
+                  <div className="flex items-start gap-2 rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-xs">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+                    <p className="leading-relaxed text-zinc-300">
+                      Select a course on the left to generate your fee breakdown and quotation PDF. Pay{" "}
+                      <strong className="text-white">50% partial</strong> or{" "}
+                      <strong className="text-white">100% full</strong> to unlock lesson booking.
+                    </p>
                   </div>
                 </>
               )}
